@@ -18,7 +18,7 @@ local closed,menuOpen,focused,editing=false,true,true,false
 local status="Загрузка клиента"
 local function listen(sig,f) table.insert(connections,sig:Connect(f)) end
 local function finite(x) return type(x)=="number" and x==x and math.abs(x)<1e8 end
-local c={phase=false,phaseRate=5,dropRate=4,strafe=false,radius=2,orbitRate=6,direction=1,players=true,box=1,names=true,bars=true,distance=true,limit=3,aura=false,run=false,rate=6,mode=1,esp=true,style=6,color=1,size=2,speed=2,arc=3,fade=2,thick=2,
+local c={fly=false,flyRate=10,lift=6,walls=true,noRender=false,fire=true,pop=true,block=true,camera=true,phase=false,phaseRate=5,dropRate=4,strafe=false,radius=2,orbitRate=6,direction=1,players=true,box=1,names=true,bars=true,distance=true,limit=3,aura=false,run=false,rate=6,mode=1,esp=true,style=6,color=1,size=2,speed=2,arc=3,fade=2,thick=2,
     targetHud=true,hudColor=2,hudDigits=2,hud=true,compact=false,theme=1}
 local ext={cfg=c,images={},time=0,
     colors={Color3.fromRGB(75,240,211),Color3.fromRGB(199,144,255),Color3.fromRGB(255,90,121),Color3.new(1,1,1)}
@@ -298,7 +298,7 @@ end
 local function prepare(st,input)
     plan=nil
     if not c.phase then holdOwner=nil end
-    if ext.noTick or not (c.phase or (c.strafe and c.aura)) or paused() or input.sitting or st.Fly or st.ElytraFlying
+    if ext.noTick or not (c.fly or c.phase or (c.strafe and c.aura)) or paused() or input.sitting or st.Fly or st.ElytraFlying
         or E.isMenuBlockingGameplay() or typeof(st.Pos)~="Vector3" or not finite(st.Pos.Magnitude)
         or typeof(st.Motion)~="Vector3" or not finite(st.Motion.Magnitude) then return end
     local char=me.Character
@@ -306,17 +306,20 @@ local function prepare(st,input)
     if not human or (finite(human.Health) and human.Health<=0) then return end
     local down=input.sneakKey==true or st.Sneak==true
     local step=orbit(st)
-    if c.phase then
-        if down then holdOwner=char elseif st.jump then holdOwner=nil end
+    if c.fly or c.phase then
+        if c.fly then holdOwner=nil
+        elseif down then holdOwner=char elseif st.jump then holdOwner=nil end
         if not step then
             local d=human.MoveDirection*horizontal
             if input.moving and finite(d.Magnitude) and d.Magnitude>.01 then
-                step=d.Unit*((c.run and c.rate or c.phaseRate)/20)
+                step=d.Unit*((c.fly and c.flyRate or c.run and c.rate or c.phaseRate)/20)
             else step=Vector3.new(0,0,0) end
         end
     end
     if not step or not finite(step.Magnitude) then return end
-    plan={st=st,char=char,phase=c.phase,step=step,down=down,lock=holdOwner==char}
+    local up=st.jump==true or human.Jump==true
+    local vertical=((up and 1 or 0)-(down and 1 or 0))*c.lift/20
+    plan={st=st,char=char,fly=c.fly,vertical=vertical,phase=c.phase,step=step,down=down,lock=holdOwner==char}
     return true
 end
 local function finishPhase(st,before,p)
@@ -324,7 +327,8 @@ local function finishPhase(st,before,p)
         or typeof(st.Motion)~="Vector3" or not finite(st.Pos.Magnitude) then return end
     local dy=st.Pos.Y-before.Y
     local vy=st.Motion.Y
-    if p.down then dy=-c.dropRate/20 vy=0
+    if p.fly then dy=p.vertical vy=0
+    elseif p.down then dy=-c.dropRate/20 vy=0
     elseif p.lock then dy=0 vy=0
     elseif dy>0 and not st.jump and vy<=0 then dy=0 end
     local displacement=p.step+Vector3.new(0,dy,0)
@@ -394,7 +398,7 @@ local function choose(frame)
     end
     if candidate and c.aura then
         ext.set(candidate)
-        if readyHit() then frame.dir=candidate.dir end
+        if readyHit() then frame.dir=candidate.dir candidate.aimed=true end
     end
 end
 local function observe(hit,dist,offset)
@@ -412,6 +416,60 @@ local function observe(hit,dist,offset)
         if not ok then status="Ошибка атаки" warn(err) end
     end)
 end
+-- ClientScript 283-339,42114-42294,43215-43285,44372-44379.
+local function renderOptions()
+    local gui=me:WaitForChild("PlayerGui")
+    local hidden={}
+    local function mask(key,obj,field,want)
+        local old=hidden[key]
+        if old and (not want or old.obj~=obj) then
+            if old.obj.Parent and old.obj[field]==false then old.obj[field]=old.value end
+            hidden[key]=nil
+        end
+        if want and obj and obj[field] then
+            hidden[key]={obj=obj,value=obj[field]}
+            obj[field]=false
+        end
+    end
+    local function paint(off)
+        local enabled=not off and c.noRender
+        local main=gui:FindFirstChild("MainGui")
+        mask("fire",main and main:FindFirstChild("Fire"),"Visible",enabled and c.fire)
+        mask("block",main and main:FindFirstChild("SuffocationOverlay"),"Visible",enabled and c.block)
+        mask("pop",gui:FindFirstChild("TotemActivation"),"Enabled",enabled and c.pop)
+    end
+    table.insert(undo,function() paint(true) end)
+    local function update()
+        if closed then return end
+        if c.noRender or next(hidden) then paint(false) end
+        if not (c.noRender and c.camera and E and (E.F5Mode==1 or E.F5Mode==2)) then return end
+        local cam=workspace.CurrentCamera
+        local aim=E.CamAimCF
+        local zoom=me.CameraMaxZoomDistance
+        if not cam or not aim or not finite(zoom) or zoom<1 or not me.Character then return end
+        -- Keep the game's front/rear orientation and camera bob, change only the clipped distance.
+        local wanted=cam.Focus.Position-aim.LookVector*zoom
+        local delta=wanted-aim.Position
+        if finite(delta.Magnitude) and delta.Magnitude>.001 and delta.Magnitude<=zoom+1 then
+            cam.CFrame=cam.CFrame+delta
+        end
+    end
+    if Run.BindToRenderStep then
+        local key=id.."_Display"
+        Run:BindToRenderStep(key,Enum.RenderPriority.Last.Value,update)
+        table.insert(undo,function() Run:UnbindFromRenderStep(key) end)
+    else listen(Run.RenderStepped,update) end
+end
+renderOptions()
+local function localPop(soundId)
+    local audio=Instance.new("Sound")
+    audio.Name="TotemUse"
+    audio.SoundId="rbxassetid://"..tostring(soundId or 127854195349115)
+    audio.Volume=1
+    audio.Parent=game:GetService("SoundService")
+    game:GetService("Debris"):AddItem(audio,5)
+    audio:Play()
+end
 local function connect()
     assert(type(getsenv)=="function","Delta: getsenv недоступен")
     local client=me:WaitForChild("PlayerScripts"):WaitForChild("ClientScript",30)
@@ -428,6 +486,16 @@ local function connect()
     local function check(ok,err)
         if not ok and not ext.warned then ext.warned=true status="Ошибка API" warn("[Monday]",err) end
     end
+    if type(E.showTotemActivation)=="function" then
+        local original=E.showTotemActivation
+        install(E,"showTotemActivation",function(name,pos,extra,sound,...)
+            if not closed and c.noRender and c.pop and name==me.Name then
+                pcall(localPop,sound)
+                return
+            end
+            return original(name,pos,extra,sound,...)
+        end)
+    end
     if type(E.LET)=="function" then
         local physics=E.LET
         install(E,"LET",function(st,world,dt)
@@ -440,12 +508,20 @@ local function connect()
             local forward,side=st.moveForward,st.moveStrafe
             st.moveForward,st.moveStrafe=0,0
             local v=st.Motion
-            if p.phase then
+            local jump=st.jump
+            if p.fly then
+                st.jump=false
+                st.Motion=p.phase and Vector3.new(0,0,0) or p.step+Vector3.new(0,p.vertical,0)
+            elseif p.phase then
                 st.Motion=Vector3.new(0,v.Y,0)
             else
                 st.Motion=p.step+Vector3.new(0,v.Y,0)
             end
             local result=physics(st,world,dt)
+            if p.fly then
+                st.jump=jump
+                st.Motion=Vector3.new(0,0,0)
+            end
             st.moveForward,st.moveStrafe=forward,side
             if p.phase then check(pcall(finishPhase,st,before,p)) end
             return result
@@ -465,6 +541,18 @@ local function connect()
     end)
     install(E,"CombatPick",proxy(picker,"pick",function(args)
         local hit,d,o=picker.pick(args)
+        -- ClientScript 48543-48584: the normal pick is shortened by blockDist.
+        local t=candidate
+        if not hit and not closed and c.aura and c.walls and t and t.aimed
+            and args.dir==t.dir and finite(args.maxT) and args.maxT<t.reach and not paused() then
+            local copy={}
+            for k,v in pairs(args) do copy[k]=v end
+            copy.maxT=t.reach
+            local ok,target,dist,offset=pcall(picker.pick,copy)
+            if ok and target and target.Player==t.player and finite(dist) and dist<t.reach and offset then
+                hit,d,o=target,dist,offset
+            end
+        end
         if not closed then check(pcall(observe,hit,d,o)) end
         return hit,d,o
     end))
@@ -752,7 +840,7 @@ local function mountMenu()
     end
     monogram(nav,10,11,22)
     label(nav,"Brand","Monday",37,6,-38,32,15,white,true)
-    local version=label(nav,"Version","Lite 1.2",13,0,-24,23,10,dim,true)
+    local version=label(nav,"Version","Lite 1.3",13,0,-24,23,10,dim,true)
     version.Position=UDim2.new(0,13,1,-65)
     local unload=panel(nav,"Unload",0,0,92,32,rgb(32,24,32),7,true)
     unload.Position=UDim2.new(0,8,1,-40)
@@ -848,7 +936,7 @@ local function mountMenu()
     listen(search.FocusLost,function() searchEdge.Color=edge end)
     click(clear,function() search.Text="" end)
     local function card(page,name,title,hint,reserve,action,extra,terms)
-        local slider=name=="radius" or name=="orbitRate" or name=="phaseRate" or name=="dropRate" or name=="rate" or name=="lead" or name=="yawSpeed" or name=="pitchSpeed"
+        local slider=name=="flyRate" or name=="lift" or name=="radius" or name=="orbitRate" or name=="phaseRate" or name=="dropRate" or name=="rate" or name=="lead" or name=="yawSpeed" or name=="pitchSpeed"
         local note=name:find("Bind") or name=="Profile" or name=="WindBind" or name=="SpearBind" or name=="ComboBind"
         local h=slider and 47 or note and 48 or 38
         local b=panel(body,name,0,0,0,h,tile,8,action~=nil)
@@ -956,7 +1044,7 @@ local function mountMenu()
         local function get() return c[k] end
         local function flip()
             c[k]=not c[k]
-            if k=="phase" then holdOwner=nil end
+            if k=="phase" or k=="fly" then holdOwner=nil plan=nil end
             if k=="aura" or k=="strafe" or k=="phase" then candidate=nil plan=nil end
             ext.hide()
             ext.hudItem=nil
@@ -966,6 +1054,7 @@ local function mountMenu()
         table.insert(pins,{key=k,title=title,icon=icon,visible=visible,size=2,get=get,act=flip})
     end
     feature(1,"aura","KillAura","KA",true)
+    switch(1,"walls","Удары через блоки","",function() return c.walls end,function() c.walls=not c.walls end)
     setting(1,"mode","Режим удара","",{"По КД","Криты","Сплеш"})
     card(1,"Profile","Крит — на падении","Без спринта. Сплеш — меч, шаг или стоп.",0)
     feature(3,"run","Speed","SP",true)
@@ -998,6 +1087,14 @@ local function mountMenu()
     slider("radius","Радиус",0,3,.1," бл.",1)
     slider("orbitRate","Скорость обхода",1,30,.5," BPS",1)
     setting(1,"direction","Направление","",{"По часовой","Против"})
+    feature(3,"fly","Fly","FL",false)
+    slider("flyRate","Скорость Fly",1,60,.5," BPS")
+    slider("lift","Подъём и спуск",1,30,.5," BPS")
+    feature(2,"noRender","NoRender","NR",false)
+    for _,item in ipairs({{"fire","Скрыть огонь"},{"pop","Скрыть тотем"},{"block","Скрыть блок на экране"},{"camera","F5 сквозь блоки"}}) do
+        local key=item[1]
+        switch(2,key,item[2],"",function() return c[key] end,function() c[key]=not c[key] end)
+    end
     card(4,"EditLayout","Расстановка HUD","",0,function() editLayout(true) end)
     setting(4,"theme","Цвет меню","",{"Сирень","Мята","Оранжевый"})
     for _,p in ipairs(pins) do
@@ -1038,7 +1135,7 @@ local function mountMenu()
         for i,p in ipairs(pins) do
         local v
             local slot=i-1
-            v=floating("Touch_"..p.key,48,48,slot%4*62,78+math.floor(slot/4)*62,function()
+            v=floating("Touch_"..p.key,48,48,slot%5*58,78+math.floor(slot/5)*62,function()
                 p.act()
                 refresh()
                 save(p.key)
@@ -1329,12 +1426,12 @@ local function mountMenu()
             local x=data.options[k]
             if finite(x) then c[k]=math.clamp(math.floor(x),1,limit) end
         end
-        for key,r in pairs({radius={0,3},orbitRate={1,30},phaseRate={1,20},dropRate={1,20}}) do
+        for key,r in pairs({flyRate={1,60},lift={1,30},radius={0,3},orbitRate={1,30},phaseRate={1,20},dropRate={1,20}}) do
             local x=data.options[key]
             if finite(x) then c[key]=math.clamp(x,r[1],r[2]) end
         end
         if finite(data.options.rate) then c.rate=math.clamp(data.options.rate,1,60) end
-        for _,k in ipairs({"compact","hud","esp","targetHud","players","names","bars","distance"}) do
+        for _,k in ipairs({"fire","pop","block","camera","walls","noRender","compact","hud","esp","targetHud","players","names","bars","distance"}) do
             if type(data.options[k])=="boolean" then c[k]=data.options[k] end
         end
     end
@@ -1418,11 +1515,11 @@ local function mountMenu()
         clock=0
         local text=status
         if status=="Готово" then
-            text=string.format("%s  ·  %d%%  ·  %s",({"КД","Крит","Сплеш"})[c.mode],math.floor(charge*100),c.run and c.rate.." BPS" or "Speed OFF")
+            text=string.format("%s  ·  %d%%  ·  %s",({"КД","Крит","Сплеш"})[c.mode],math.floor(charge*100),c.fly and "Fly "..c.flyRate or c.run and c.rate.." BPS" or "Speed OFF")
             if c.aura and seen==0 then text="Ожидаю CombatPick" end
         end
         detail.Text=text
-        version.Text=status=="Готово" and "Lite 1.2" or status
+        version.Text=status=="Готово" and "Lite 1.3" or status
     end)
     refresh()
 end

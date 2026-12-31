@@ -1,4 +1,4 @@
--- Monday HvH 2.1 | client Luau
+-- Monday HvH 2.2 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -35,7 +35,7 @@ local opt={aim=false,ring=true,radius=70,part="Head",chance=100,bots=true,
     trails=false,trailStyle="Neon",trailColor="Orange",trailRainbow=false,
     trailWidth=1,trailLife=.8,trailFlow=1,trailOpacity=90,
     cross=false,reticle="Classic",crossColor="Gold",length=7,gap=3,weight=2,border=true,
-    anti=false,yawMode="Reverse",yawOffset=0,pitchMode="Down",swing=48,tempo=3,pauseShot=true,
+    anti=false,yawMode="Reverse",yawOffset=0,pitchMode="Down",swing=48,tempo=3,pauseShot=true,poseMeter=true,sharePitch=true,fpPose=true,
     customFov=false,screenFov=90,keepScope=true,
     hands=false,depth=.35,horiz=0,vert=0,roll=0,keepHands=true}
 local connections={}
@@ -404,7 +404,8 @@ local pages={
         {"Yaw","yawMode",{"Reverse","Static","Jitter","Spin","Sway","Switch","Random"}},
         {"Pitch","pitchMode",{"Down","Level","Up","Jitter","Natural"}},
         {"Yaw offset","yawOffset",-180,180,5,"°"},{"Amplitude","swing",0,180,2,"°"},
-        {"Speed","tempo",.5,10,.5," Hz"},{"Pause on shot","pauseShot"}}},
+        {"Speed","tempo",.5,10,.5," Hz"},{"Pause on shot","pauseShot"},
+        {"First person","fpPose"},{"Pose indicator","poseMeter"},{"Share pitch","sharePitch"}}},
     {"Custom FOV","customFov",{{"Camera FOV","screenFov",40,120,1,"°"},{"Keep scope zoom","keepScope"}}},
     {"Hands","hands",{{"Distance","depth",-1,2,.05},{"Horizontal","horiz",-1,1,.05},
         {"Vertical","vert",-1,1,.05},{"Roll","roll",-45,45,1,"°"},{"Reset in scope","keepHands"}}}
@@ -1398,7 +1399,7 @@ local function show(model,value)
     if not model then return end
     for _,part in ipairs(model:GetDescendants()) do
         if (part:IsA("BasePart") or part:IsA("Decal")) and part.LocalTransparencyModifier~=value then
-            transparency[part]=part.LocalTransparencyModifier
+            if transparency[part]==nil then transparency[part]=part.LocalTransparencyModifier end
             part.LocalTransparencyModifier=value
         end
     end
@@ -2032,7 +2033,7 @@ end
 
 local token=cfg.step..tostring(os.clock())
 -- Reticle geometry is rebuilt only on a style change.
-do
+local function installOptics()
     local function buildSight(parent)
         parent:ClearAllChildren()
         local style,l,g,w=opt.reticle,opt.length,opt.gap,opt.weight
@@ -2169,10 +2170,62 @@ do
         root.CFrame=(basePose+offset)*CFrame.Angles(0,0,math.rad(opt.roll))
         appliedPose=root.CFrame
     end
+    -- First person uses a separate rig, so keep a bounded visual offset on that rig.
+    -- The full angle is read from the character, never applied to the camera.
+    local posedChar,bodyYaw,bodyPitch
+    local function firstPose(cam,vm,withHands)
+        if not vm or not vm:IsA("Model") or not vm.PrimaryPart then return end
+        if withHands then hands(cam,vm)
+        else part=vm.PrimaryPart basePose=part.CFrame end
+        local yaw=bodyYaw
+        local pitch=opt.pitchMode=="Natural" and 0 or bodyPitch
+        local side=math.sin(yaw)
+        local back=(1-math.cos(yaw))*.5
+        local shift=Vector3.new(.16*side,.15*back,-.12*back)*vm:GetScale()
+        local rotation=CFrame.Angles(pitch*.24,side*.32,back*.38-side*.16)
+        local basis=cam.CFrame.Rotation
+        local cf=part.CFrame
+        part.CFrame=CFrame.new(cf.Position+basis:VectorToWorldSpace(shift))*basis*rotation*basis:Inverse()*cf.Rotation
+        appliedPose=part.CFrame
+    end
+    -- Compact pose monitor. The arrow follows measured root yaw relative to the current view.
+    local monitor,needle,caption
+    local function showPose(cam,char)
+        if not opt.poseMeter or not char or char~=posedChar or not opt.anti or not cam then
+            if monitor then monitor.Visible=false end
+            return
+        end
+        local root=char:FindFirstChild("HumanoidRootPart")
+        if not root then if monitor then monitor.Visible=false end return end
+        if not monitor then
+            monitor=tile(gui,0,0,150,38,ink)
+            monitor.BackgroundTransparency=.14
+            monitor.AnchorPoint=Vector2.new(.5,1)
+            monitor.Position=UDim2.new(.5,0,1,-22)
+            monitor.ZIndex=2
+            make("UIStroke",monitor,{Thickness=1,Color=orange,Transparency=.48})
+            local disc=tile(monitor,4,4,30,30,slate)
+            needle=make("Frame",disc,{BackgroundTransparency=1,Size=px(30,30)})
+            tile(needle,14,5,2,18,gold)
+            tile(needle,9,8,9,2,gold).Rotation=-48
+            tile(needle,12,8,9,2,gold).Rotation=48
+            tile(needle,13,19,4,4,orange)
+            caption=text(monitor,"",41,0,106,38,12)
+            caption.TextColor3=gold
+        end
+        local r,c=root.CFrame.RightVector,cam.CFrame.RightVector
+        local y=math.deg(math.atan2(-r.Z,r.X)-math.atan2(-c.Z,c.X))
+        y=math.floor(y+.5)%360
+        if y>180 then y=y-360 end
+        local p=math.floor(math.deg(bodyPitch)+.5)
+        monitor.Visible=true
+        needle.Rotation=-y
+        caption.Text=string.format("Y %d°  P %d°",y,p)
+    end
     local function updateView()
         if dead then return end
         local cam=workspace.CurrentCamera
-        local live=(opt.customFov or opt.hands or opt.cross) and active(cam,me.Character)
+        local live=(opt.customFov or opt.hands or opt.cross or opt.anti) and active(cam,me.Character)
         local overlay=live and pg:FindFirstChild("GunOverlay")
         if overlay~=hudRef then
             hudRef=overlay
@@ -2180,9 +2233,13 @@ do
         end
         local scoped=aiming or (scope and scope.Parent and scope.Visible)
         cameraFov(cam,live and opt.customFov and not (opt.keepScope and scoped))
-        if live and opt.hands and not opt.third and not (opt.keepHands and scoped) then
-            hands(cam,workspace:FindFirstChild(cfg.view))
+        if live and not opt.third then
+            local useHands=opt.hands and not (opt.keepHands and scoped)
+            if opt.anti and posedChar==me.Character and opt.fpPose and not scoped then
+                firstPose(cam,workspace:FindFirstChild(cfg.view),useHands)
+            elseif useHands then hands(cam,workspace:FindFirstChild(cfg.view)) end
         end
+        showPose(cam,live and me.Character)
         reticle(live,overlay)
     end
     run:BindToRenderStep(token.."ResetHands",Enum.RenderPriority.Camera.Value-1,removeOffset)
@@ -2208,6 +2265,119 @@ do
         local tilt=p=="Down" and -68 or p=="Up" and 54 or p=="Jitter" and 48*sign or 0
         return math.rad((y+opt.yawOffset)%360),math.rad(tilt)
     end
+    -- CharacterPoser uses one integer degree value for the local player's standard
+    -- weapon pose. No acknowledgement is available from this one-way event.
+    local channel,lastSent,lastNative,lastOwner,lastTime=nil,nil,nil,nil,-math.huge
+    local function poseEvent()
+        if channel and channel.Parent then return channel end
+        local folder=game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
+        local e=folder and folder:FindFirstChild("AimPitch")
+        if e and (e:IsA("RemoteEvent") or e:IsA("UnreliableRemoteEvent")) then channel=e return e end
+    end
+    local function nativePitch(cam)
+        return math.floor(math.deg(math.asin(math.clamp(cam.CFrame.LookVector.Y,-1,1)))+.5)
+    end
+    local function stopSharing()
+        local char=lastOwner
+        lastOwner,lastSent,lastNative=nil,nil,nil
+        if char and char==me.Character and char.Parent and channel and channel.Parent and workspace.CurrentCamera then
+            pcall(function() channel:FireServer(nativePitch(workspace.CurrentCamera)) end)
+        end
+    end
+    local function publishPitch()
+        local char=posedChar
+        if dead or not char or char~=me.Character or not opt.anti or not opt.sharePitch or
+            opt.pitchMode=="Natural" or not char:FindFirstChildOfClass("Tool") then
+            if lastOwner then stopSharing() end
+            return
+        end
+        local now=os.clock()
+        if now-lastTime<1/12 then return end
+        local degrees=math.clamp(math.floor(math.deg(bodyPitch)+.5),-90,90)
+        local native=char:GetAttribute("AimPitch")
+        if lastOwner==char and lastSent==degrees and lastNative==native then return end
+        lastTime=now
+        local event=poseEvent()
+        if event and pcall(function() event:FireServer(degrees) end) then
+            lastOwner,lastSent,lastNative=char,degrees,native
+        end
+    end
+    on(run.Heartbeat,publishPitch)
+    -- Reuse the place's own third-person animation evaluator, including reloads.
+    local anim,poseState
+    task.spawn(function()
+        local ok,w=pcall(module,"Shared.Animation.WeaponPose")
+        local ok2,s=pcall(module,"Shared.Animation.PoseState")
+        if ok and ok2 and type(w)=="table" and type(s)=="table" and not dead then anim,poseState=w,s end
+    end)
+    local function evaluate(char,torso,grip)
+        local rs,ls,neck=torso:FindFirstChild("Right Shoulder"),torso:FindFirstChild("Left Shoulder"),torso:FindFirstChild("Neck")
+        if not (anim and rs and ls and grip and grip.Part1) then return end
+        local hold=anim.HoldFor(char)
+        if not hold then return end
+        local stateCopy={}
+        for k,v in pairs(poseState.Get(char)) do stateCopy[k]=v end
+        stateCopy.pitch=math.deg(bodyPitch)
+        local c0=grip.Part0==torso and grip.C0 or rs.C0*CFrame.Angles(0,-math.pi*.5,0)*CFrame.new(-1,-.5,0)
+        local r,l,g,n=anim.Evaluate(hold,stateCopy,os.clock(),{
+            firstPerson=false,scale=1,rsC0=rs.C0,lsC0=ls.C0,tgC0=c0,neckC0=neck and neck.C0})
+        if not (r and l and g) then return end
+        return {["Right Shoulder"]=r,["Left Shoulder"]=l,ToolGrip=g,Neck=n},c0*g
+    end
+    -- The native ToolGrip can point to ViewModel.Torso while Monday's shoulder camera
+    -- is active. Render a local, full-size visual copy without moving the live tool.
+    local proxy,sourceTool,sourcePart,gunPose,sourceScale
+    local function clearGun()
+        if proxy then proxy:Destroy() end
+        proxy,sourceTool,sourcePart,sourceScale=nil,nil,nil,nil
+    end
+    local function copyGun(tool,attach,scaleFactor)
+        local model=Instance.new("Model")
+        model.Name="MondayHeldVisual"
+        for _,p in ipairs(tool:GetDescendants()) do
+            if p:IsA("BasePart") and p.Archivable and (p==attach or p.Transparency<1) then
+                local copy=p:Clone()
+                if copy then
+                    for _,item in ipairs(copy:GetDescendants()) do
+                        if not (item:IsA("DataModelMesh") or item:IsA("Decal") or item:IsA("SurfaceAppearance")) then item:Destroy() end
+                    end
+                    copy.Anchored=true
+                    copy.CanCollide=false
+                    copy.CanQuery=false
+                    copy.CanTouch=false
+                    copy.CastShadow=false
+                    copy.LocalTransparencyModifier=0
+                    copy.Parent=model
+                    if p==attach then model.PrimaryPart=copy end
+                end
+            end
+        end
+        if not model.PrimaryPart then model:Destroy() return end
+        model:ScaleTo(1/scaleFactor)
+        proxy,sourceTool,sourcePart,sourceScale=model,tool,attach,scaleFactor
+    end
+    local function drawGun()
+        if dead or not savedCam or not posedChar or not gunPose or not opt.anti or not opt.third then clearGun() return end
+        local torso=posedChar:FindFirstChild("Torso")
+        local grip=torso and torso:FindFirstChild("ToolGrip")
+        local tool=posedChar:FindFirstChildOfClass("Tool")
+        local attach=grip and grip.Part1
+        if not (tool and attach and grip.Part0~=torso and attach:IsDescendantOf(tool)) then clearGun() return end
+        local scaleFactor=tool:GetScale()
+        if scaleFactor~=scaleFactor or scaleFactor<.02 or scaleFactor>5 then clearGun() return end
+        if sourceTool~=tool or sourcePart~=attach or math.abs(scaleFactor-sourceScale)>.001 then
+            clearGun()
+            copyGun(tool,attach,scaleFactor)
+        end
+        if proxy then
+            local c1=grip.C1
+            local target=torso.CFrame*gunPose*(CFrame.new(c1.Position/scaleFactor)*c1.Rotation):Inverse()
+            proxy:PivotTo(target*proxy.PrimaryPart.PivotOffset)
+            proxy.Parent=savedCam
+            show(tool,1)
+        end
+    end
+    run:BindToRenderStep(token.."HeldVisual",Enum.RenderPriority.Last.Value,drawGun)
     local owner,prior,align,priorGoal,goal
     local originalPose,written={},{}
     local function clearPose()
@@ -2217,6 +2387,9 @@ do
         end
     end
     local function release()
+        posedChar,gunPose=nil,nil
+        if monitor then monitor.Visible=false end
+        if proxy then clearGun() end
         clearPose()
         if owner and owner.Parent and owner.AutoRotate==false then owner.AutoRotate=prior end
         if align and align.Parent and align.CFrame==goal then align.CFrame=priorGoal end
@@ -2241,27 +2414,38 @@ do
         hum.AutoRotate=false
         phase=(phase+dt*opt.tempo)%1024
         local yaw,tilt=angles(phase)
+        posedChar,bodyYaw,bodyPitch=char,yaw,opt.pitchMode=="Natural" and math.rad(nativePitch(cam)) or tilt
         local right=cam.CFrame.RightVector
         local facing=CFrame.Angles(0,math.atan2(-right.Z,right.X)+yaw,0)
         if a then
             if a.CFrame~=goal then priorGoal=a.CFrame end
             a.CFrame=facing
             goal=a.CFrame
-        else
+        end
+        -- Use a pure yaw about the current root position. No camera or velocity edits.
+        if not a or root.CFrame.LookVector:Dot(facing.LookVector)<.99996 then
             root.CFrame=CFrame.new(root.Position)*facing
         end
+        gunPose=nil
         local torso=char:FindFirstChild("Torso")
-        if torso and opt.pitchMode~="Natural" then
-            local pitch=math.rad(math.clamp(char:GetAttribute("AimPitch") or 0,-90,90))
+        if torso then
+            local ok,pose,weapon=pcall(evaluate,char,torso,torso:FindFirstChild("ToolGrip"))
+            if ok and pose then gunPose=weapon else pose=nil end
+            local pitch=math.rad(math.clamp(tonumber(char:GetAttribute("AimPitch")) or 0,-90,90))
             for _,name in ipairs(joints) do
                 local j=torso:FindFirstChild(name)
                 if j and j:IsA("Motor6D") and j.Part0==torso and j.Part1 then
-                    local cf=j.C0
-                    local delta=(tilt-pitch)*(name=="Neck" and .52 or 1)
-                    local pivot=name=="Neck" and cf.Rotation or cf
-                    originalPose[j]=j.Transform
-                    j.Transform=pivot:Inverse()*CFrame.Angles(delta,0,0)*pivot*j.Transform
-                    written[j]=j.Transform
+                    local target=pose and pose[name]
+                    if not target and opt.pitchMode~="Natural" then
+                        local pivot=name=="Neck" and j.C0.Rotation or CFrame.new(0,-.5,0)*j.C0
+                        local delta=(tilt-pitch)*(name=="Neck" and .8 or 1)
+                        target=pivot:Inverse()*CFrame.Angles(delta,0,0)*pivot*j.Transform
+                    end
+                    if target then
+                        originalPose[j]=j.Transform
+                        j.Transform=target
+                        written[j]=j.Transform
+                    end
                 end
             end
         end
@@ -2271,17 +2455,20 @@ do
         removeOffset()
         cameraFov(nil,false)
         unmask()
+        stopSharing()
         release()
         aiming,scope,hudRef=false,nil,nil
     end
     on(me.CharacterRemoving,reset)
     function fx.resetView()
         run:UnbindFromRenderStep(token.."ResetHands")
+        run:UnbindFromRenderStep(token.."HeldVisual")
         run:UnbindFromRenderStep(token.."Optics")
         reset()
     end
 end
 
+installOptics()
 local before,after=token.."Undo",token.."View"
 on(gui.Destroying,function()
     dead=true

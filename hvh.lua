@@ -1,9 +1,9 @@
--- Monday HvH 2.0 | client Luau
+-- Monday HvH 2.1 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
 local cfg = {place=136801880565837, 
-    state="UI.State", view="ViewModel", bots="Bots", step="Monday136801880565837"}
+    state="UI.State", view="ViewModel",align="AlignRot",signals="SignalManager", bots="Bots", step="Monday136801880565837"}
 if game.PlaceId ~= cfg.place then warn("Monday: different PlaceId") return end
 local players=game:GetService("Players")
 local me=players.LocalPlayer
@@ -33,7 +33,11 @@ local opt={aim=false,ring=true,radius=70,part="Head",chance=100,bots=true,
     lineSpeed=1,lineRadius=32,lineAlpha=60,
     jumpFX=false,jumpColor="Orange",jumpRadius=6,jumpTime=.85,
     trails=false,trailStyle="Neon",trailColor="Orange",trailRainbow=false,
-    trailWidth=1,trailLife=.8,trailFlow=1,trailOpacity=90}
+    trailWidth=1,trailLife=.8,trailFlow=1,trailOpacity=90,
+    cross=false,reticle="Classic",crossColor="Gold",length=7,gap=3,weight=2,border=true,
+    anti=false,yawMode="Reverse",yawOffset=0,pitchMode="Down",swing=48,tempo=3,pauseShot=true,
+    customFov=false,screenFov=90,keepScope=true,
+    hands=false,depth=.35,horiz=0,vert=0,roll=0,keepHands=true}
 local connections={}
 local function on(event,fn)
     table.insert(connections,event:Connect(fn))
@@ -169,7 +173,7 @@ local function layout()
 end
 layout()
 on(gui:GetPropertyChangedSignal("AbsoluteSize"),layout)
-local sliding
+local sliding,editing
 local function openMenu(yes)
     sliding=nil
     panel.Visible=yes
@@ -205,7 +209,7 @@ on(input.InputEnded,function(i)
     end
 end)
 on(input.InputBegan,function(i,used)
-    if not used and i.KeyCode==Enum.KeyCode.RightShift then openMenu(not panel.Visible) end
+    if not editing and not used and i.KeyCode==Enum.KeyCode.RightShift then openMenu(not panel.Visible) end
 end)
 local playSound
 local muted=rgb(231,182,116)
@@ -216,6 +220,13 @@ end
 local home=group()
 local visuals=group()
 local effects=group()
+local more=group()
+local refreshers,widgets={},{}
+local function toggle(key)
+    opt[key]=not opt[key]
+    refreshers[key]()
+    saveProfile()
+end
 local fx={}
 local menu=home
 local current=home
@@ -250,7 +261,11 @@ local function switch(parent,y,name,key,main)
         animate(dot,{Position=px(yes and 21 or 3,3),BackgroundColor3=yes and ink or white})
         animate(caption,{TextColor3=yes and gold or white})
     end
-    on(click.Activated,function() opt[key]=not opt[key] update() saveProfile() end)
+    refreshers[key]=function()
+        update()
+        if widgets[key] then widgets[key]() end
+    end
+    on(click.Activated,function() toggle(key) end)
     update()
     return row
 end
@@ -312,9 +327,9 @@ local function options(parent,y,key,names)
     end
     refresh()
 end
-for _,tab in ipairs({home,visuals,effects}) do
-    for i,entry in ipairs({{home,"Play"},{visuals,"Visuals"},{effects,"FX"}}) do
-        local btn=text(tab,entry[2],(i-1)*79,226,76,34,13,true)
+for _,tab in ipairs({home,visuals,effects,more}) do
+    for i,entry in ipairs({{home,"Play"},{visuals,"Visuals"},{effects,"FX"},{more,"More"}}) do
+        local btn=text(tab,entry[2],(i-1)*59,226,57,34,12,true)
         btn.BackgroundTransparency=0
         btn.BackgroundColor3=tab==entry[1] and gold or slate
         btn.TextColor3=tab==entry[1] and ink or white
@@ -380,8 +395,21 @@ local pages={
         {"Style","trailStyle",{"Neon","Ribbon","Twin","Wings","Helix","Wave","Comet","Rails","Prism","Vortex","Pulse","Sparks"}},
         {"Color","trailColor","palette"},{"Rainbow","trailRainbow"},
         {"Width","trailWidth",.3,2.5,.1,"×"},{"Lifetime","trailLife",.15,2,.05," s"},
-        {"Animation","trailFlow",.25,3,.25,"×"},{"Opacity","trailOpacity",10,100,5,"%"}}}
+        {"Animation","trailFlow",.25,3,.25,"×"},{"Opacity","trailOpacity",10,100,5,"%"}}},
+    {"Crosshair","cross",{
+        {"Style","reticle",{"Classic","Dot","Cross Dot","Plus","X","T","Inverted T","Ring","Bullseye","Scope","Chevron","Double V","Diamond","Box","Corners","Brackets","Star","Triad","Hexagon","Wings"}},
+        {"Color","crossColor","palette"},{"Length","length",2,18,1," px"},{"Gap","gap",0,12,1," px"},
+        {"Thickness","weight",1,5,1," px"},{"Outline","border"}}},
+    {"AntiAim","anti",{
+        {"Yaw","yawMode",{"Reverse","Static","Jitter","Spin","Sway","Switch","Random"}},
+        {"Pitch","pitchMode",{"Down","Level","Up","Jitter","Natural"}},
+        {"Yaw offset","yawOffset",-180,180,5,"°"},{"Amplitude","swing",0,180,2,"°"},
+        {"Speed","tempo",.5,10,.5," Hz"},{"Pause on shot","pauseShot"}}},
+    {"Custom FOV","customFov",{{"Camera FOV","screenFov",40,120,1,"°"},{"Keep scope zoom","keepScope"}}},
+    {"Hands","hands",{{"Distance","depth",-1,2,.05},{"Horizontal","horiz",-1,1,.05},
+        {"Vertical","vert",-1,1,.05},{"Roll","roll",-45,45,1,"°"},{"Reset in scope","keepHands"}}}
 }
+local binds={}
 -- Two alternating local JSON snapshots. A partial write leaves the other version usable.
 local function installProfile()
     local json=game:GetService("HttpService")
@@ -435,7 +463,18 @@ local function installProfile()
         if finite(data.x) and finite(data.y) then
             buttonX,buttonY=math.clamp(data.x,0,1),math.clamp(data.y,0,1)
         end
-        if data.tab=="Visuals" then menu=visuals elseif data.tab=="FX" then menu=effects end
+        local taken={}
+        for _,def in ipairs(pages) do
+            local k=def[2]
+            local b=type(data.binds)=="table" and data.binds[k]
+            if type(b)=="table" and finite(b.x) and finite(b.y) and finite(b.size) then
+                local code=b.code
+                if type(code)~="string" or #code>24 or code=="RightShift" or code=="Unknown" or taken[code] then code=nil end
+                if code then taken[code]=true end
+                binds[k]={x=math.clamp(b.x,0,1),y=math.clamp(b.y,0,1),size=math.clamp(math.floor(b.size+.5),64,176),code=code}
+            end
+        end
+        if data.tab=="More" then menu=more elseif data.tab=="Visuals" then menu=visuals elseif data.tab=="FX" then menu=effects end
         if type(data.open)=="boolean" then panel.Visible=data.open end
     end
     local best
@@ -453,8 +492,8 @@ local function installProfile()
         dirty=false
         local nextSlot=slot==1 and 2 or 1
         local ok=pcall(function()
-            local payload={schema=1,colorRevision=1,rev=rev+1,options=opt,tab=menu==effects and "FX" or menu==visuals and "Visuals" or "Play",
-                page=current~=menu and title.Text or "",open=panel.Visible,x=buttonX,y=buttonY}
+            local payload={schema=1,colorRevision=1,rev=rev+1,options=opt,binds=binds,tab=menu==more and "More" or menu==effects and "FX" or menu==visuals and "Visuals" or "Play",
+                page=current~=menu and title.Text or "",open=editing or panel.Visible,x=buttonX,y=buttonY}
             writefile(prefix..nextSlot..".json",json:JSONEncode(payload))
             local check=readSlot(nextSlot)
             assert(check and check.rev==payload.rev)
@@ -507,13 +546,13 @@ local function cycle(parent,y,key,names)
     on(value.Activated,function() change(1) end)
     change(0)
 end
-local preview,info
+local preview,info,sample
 local fxStatus=text(effects,"",4,186,226,20,11)
 fxStatus.TextColor3=muted
 fxStatus.TextXAlignment=Enum.TextXAlignment.Center
 for i,def in ipairs(pages) do
-    local tab=i<=5 and home or (i<=10 and visuals or effects)
-    local row=switch(tab,((i-1)%5)*45,def[1],def[2],true)
+    local tab=i<=5 and home or (i<=10 and visuals or i<=14 and effects or more)
+    local row=switch(tab,(i>=15 and i-15 or (i-1)%5)*45,def[1],def[2],true)
     local gear=text(row,"⚙",193,3,34,34,20,true)
     gear.BackgroundColor3=ink
     gear.BackgroundTransparency=.35
@@ -527,6 +566,12 @@ for i,def in ipairs(pages) do
         elseif r[3] then slider(page,y,r) y=y+16
         else switch(page,y,r[1],r[2],false) end
         y=y+45
+    end
+    if def[2]=="cross" then
+        local card=tile(page,0,y,234,64,ink,.38)
+        gradient(card,rgb(33,29,27),rgb(69,53,42))
+        sample=make("Frame",card,{Size=px(0,0),Position=UDim2.fromScale(.5,.5),BackgroundTransparency=1})
+        y=y+69
     end
     if def[2]=="sound" then
         preview=text(page,"▶   Preview",0,y,234,38,14,true)
@@ -550,6 +595,185 @@ for i,def in ipairs(pages) do
     on(gear.Activated,function() view(page,def[1],y+59) end)
 end
 finishProfile(views)
+-- Bind positions are fractions of the usable area after subtracting the button size.
+do
+    local buttons,selected,holding,waiting={},1,nil,false
+    local open=text(more,"Edit binds",0,180,234,40,14,true)
+    open.BackgroundTransparency=0
+    open.BackgroundColor3=gold
+    open.TextColor3=ink
+    local dock=tile(gui,0,0,316,98,ink,.26)
+    dock.AnchorPoint=Vector2.new(.5,0)
+    dock.Position=UDim2.new(.5,0,0,12)
+    dock.Active=true
+    dock.ZIndex=10
+    dock.Visible=false
+    local ds=make("UIScale",dock,{Scale=1})
+    make("UIStroke",dock,{Color=orange,Transparency=.3})
+    local function chip(label,x,y,w,accent)
+        local b=text(dock,label,x,y,w,36,13,true)
+        b.BackgroundTransparency=0
+        b.BackgroundColor3=accent and gold or slate
+        b.TextColor3=accent and ink or white
+        return b
+    end
+    local prev=chip("‹",10,10,34)
+    local name=chip("",47,10,119)
+    local nextBtn=chip("›",169,10,34)
+    local add=chip("",207,10,58)
+    local done=chip("✓",269,10,37,true)
+    prev.TextSize=22 nextBtn.TextSize=22 done.TextSize=19
+    local flip=chip("↕",10,52,34)
+    local keyBtn=chip("Key",47,52,76)
+    local resize=text(dock,"",127,51,179,38,12,true)
+    local rail=tile(resize,7,17,120,4,slate)
+    local fill=tile(rail,0,0,0,4,orange)
+    local knob=tile(rail,0,0,15,15,gold)
+    knob.AnchorPoint=mid
+    local amount=text(resize,"",132,0,47,38,12)
+    amount.TextXAlignment=Enum.TextXAlignment.Center
+    local function key() return pages[selected][2] end
+    local function layoutBind(k)
+        local b,btn=binds[k],buttons[k]
+        btn.Visible=b~=nil
+        if not b then return end
+        local s=gui.AbsoluteSize
+        local w,h=b.size,math.floor(b.size*.44+.5)
+        btn.Size=px(w,h)
+        btn.TextSize=math.floor(w*.137)
+        btn.Position=px(math.floor(b.x*math.max(0,s.X-w)+.5),math.floor(b.y*math.max(0,s.Y-h)+.5))
+        btn.BackgroundColor3=opt[k] and orange or ink
+        btn.TextColor3=opt[k] and ink or white
+        btn.ZIndex=editing and (key()==k and 9 or 8) or 3
+        btn.Edge.Color=editing and key()==k and white or gold
+        btn.Edge.Thickness=editing and key()==k and 2 or 1
+        btn.Edge.Transparency=(editing or opt[k]) and 0 or .46
+    end
+    local function refresh()
+        ds.Scale=math.clamp((gui.AbsoluteSize.X-16)/316,.25,1)
+        local b=binds[key()]
+        name.Text=pages[selected][1]
+        add.Text=b and "Delete" or "Add"
+        add.TextColor3=b and rgb(255,149,96) or gold
+        keyBtn.Visible=b~=nil
+        resize.Visible=b~=nil
+        if b then
+            keyBtn.Text=waiting and "Press…" or b.code or "Key"
+            keyBtn.TextSize=#keyBtn.Text>8 and 10 or 13
+            local v=(b.size-64)/112
+            knob.Position=UDim2.fromScale(v,.5)
+            fill.Size=UDim2.fromScale(v,1)
+            amount.Text=b.size.." px"
+        end
+        for k in pairs(buttons) do layoutBind(k) end
+    end
+    local function focus(i)
+        selected,holding,waiting=(i-1)%#pages+1,nil,false
+        refresh()
+    end
+    local function pointer(i)
+        return i.UserInputType==Enum.UserInputType.Touch or i.UserInputType==Enum.UserInputType.MouseButton1
+    end
+    local function move(i)
+        local b=binds[key()]
+        if not b or not holding then return end
+        if holding.size then
+            local ratio=(i.Position.X-rail.AbsolutePosition.X)/math.max(1,rail.AbsoluteSize.X)
+            b.size=64+math.floor(math.clamp(ratio,0,1)*112+.5)
+            refresh()
+        else
+            local d=i.Position-holding.start
+            local s=gui.AbsoluteSize-buttons[key()].AbsoluteSize
+            b.x=math.clamp((holding.base.X+d.X)/math.max(1,s.X),0,1)
+            b.y=math.clamp((holding.base.Y+d.Y)/math.max(1,s.Y),0,1)
+            layoutBind(key())
+        end
+        saveProfile(true)
+    end
+    for index,def in ipairs(pages) do
+        local k=def[2]
+        local btn=text(gui,def[1],0,0,96,42,13,true)
+        btn.BackgroundTransparency=.07
+        make("UIStroke",btn,{Name="Edge",ApplyStrokeMode=Enum.ApplyStrokeMode.Border})
+        buttons[k]=btn
+        widgets[k]=function() layoutBind(k) end
+        on(btn.Activated,function()
+            if not editing and binds[k] then toggle(k) end
+        end)
+        on(btn.InputBegan,function(i)
+            if editing and not holding and pointer(i) then
+                focus(index)
+                holding={input=i,start=i.Position,base=btn.AbsolutePosition-origin.AbsolutePosition}
+            end
+        end)
+    end
+    on(resize.InputBegan,function(i)
+        if editing and not holding and pointer(i) then
+            holding={input=i,size=true}
+            move(i)
+        end
+    end)
+    on(input.InputChanged,function(i)
+        if not holding then return end
+        if holding.input==i or (holding.input.UserInputType==Enum.UserInputType.MouseButton1
+            and i.UserInputType==Enum.UserInputType.MouseMovement) then move(i) end
+    end)
+    on(input.InputEnded,function(i)
+        if holding and holding.input==i then holding=nil saveProfile() end
+    end)
+    on(input.WindowFocusReleased,function() holding=nil waiting=false refresh() end)
+    on(gui:GetPropertyChangedSignal("AbsoluteSize"),refresh)
+    on(prev.Activated,function() focus(selected-1) end)
+    local function advance() focus(selected+1) end
+    on(nextBtn.Activated,advance)
+    on(name.Activated,advance)
+    on(flip.Activated,function()
+        local y=1-dock.AnchorPoint.Y
+        dock.AnchorPoint=Vector2.new(.5,y)
+        dock.Position=UDim2.new(.5,0,y,y==1 and -12 or 12)
+    end)
+    on(add.Activated,function()
+        local k=key()
+        if binds[k] then binds[k]=nil
+        else
+            local n=0
+            for _ in pairs(binds) do n=n+1 end
+            binds[k]={x=.14+(n%4)*.24,y=.36+(math.floor(n/4)%5)*.13,size=100}
+        end
+        focus(selected)
+        saveProfile()
+    end)
+    on(keyBtn.Activated,function()
+        if binds[key()] then waiting=not waiting refresh() end
+    end)
+    on(input.InputBegan,function(i,used)
+        if i.UserInputType~=Enum.UserInputType.Keyboard or input:GetFocusedTextBox() then return end
+        local code=i.KeyCode.Name
+        if code=="Unknown" or code=="RightShift" then return end
+        if editing and waiting then
+            if code~="Escape" then
+                for _,b in pairs(binds) do if b.code==code then b.code=nil end end
+                binds[key()].code=code~="Backspace" and code or nil
+                saveProfile()
+            end
+            waiting=false
+            refresh()
+        elseif not editing and not used then
+            for k,b in pairs(binds) do if b.code==code then toggle(k) break end end
+        end
+    end)
+    on(open.Activated,function()
+        editing,dock.Visible,panel.Visible,fab.Visible=true,true,false,false
+        focus(selected)
+    end)
+    on(done.Activated,function()
+        editing,dock.Visible,fab.Visible=false,false,true
+        focus(selected)
+        openMenu(true)
+    end)
+    refresh()
+end
+
 local function filter(char)
     local ray=RaycastParams.new()
     ray.FilterType=Enum.RaycastFilterType.Exclude
@@ -1807,9 +2031,261 @@ do
 end
 
 local token=cfg.step..tostring(os.clock())
+-- Reticle geometry is rebuilt only on a style change.
+do
+    local function buildSight(parent)
+        parent:ClearAllChildren()
+        local style,l,g,w=opt.reticle,opt.length,opt.gap,opt.weight
+        local color=palette[opt.crossColor]
+        local function stroke(x,y,s,h,angle,ring)
+            local p=tile(parent,x,y,s,h,color)
+            p.AnchorPoint=mid
+            p.Rotation=angle
+            if ring then
+                p.BackgroundTransparency=1
+                make("UIStroke",p,{Thickness=w,Color=color})
+            elseif opt.border then
+                make("UIStroke",p,{Thickness=1,Color=ink,Transparency=.14})
+            end
+            return p
+        end
+        local function line(x,y,u,v)
+            local dx,dy=u-x,v-y
+            stroke((x+u)*.5,(y+v)*.5,math.sqrt(dx*dx+dy*dy)+w,w,math.deg(math.atan2(dy,dx)))
+        end
+        local function dot() stroke(0,0,w+1,w+1,0) end
+        local function ring(r)
+            if opt.border then
+                for _,radius in ipairs({r-1,r+w}) do
+                    local p=tile(parent,0,0,2*radius,2*radius,ink)
+                    p.AnchorPoint=mid
+                    p.BackgroundTransparency=1
+                    make("UIStroke",p,{Thickness=1,Color=ink})
+                end
+            end
+            stroke(0,0,2*r,2*r,0,true)
+        end
+        local function spokes(n,start,inner,outer)
+            for j=0,n-1 do
+                local a=math.rad(start+j*360/n)
+                local x,y=math.cos(a),math.sin(a)
+                line(x*inner,y*inner,x*outer,y*outer)
+            end
+        end
+        local r=l+g
+        if style=="Dot" then stroke(0,0,w+math.ceil(l/3),w+math.ceil(l/3),0)
+        elseif style=="Plus" then line(-r,0,r,0) line(0,-r,0,r)
+        elseif style=="X" then spokes(4,45,g,r)
+        elseif style=="T" or style=="Inverted T" then
+            spokes(2,0,g,r)
+            spokes(1,style=="T" and 90 or -90,g,r)
+        elseif style=="Ring" or style=="Bullseye" then
+            ring(r)
+            if style=="Bullseye" then dot() end
+        elseif style=="Scope" then
+            ring(r)
+            spokes(4,0,g,r+w+2)
+            dot()
+        elseif style=="Chevron" or style=="Double V" then
+            for j=1,(style=="Chevron" and 1 or 2) do
+                local y=(j-1)*(g+w+2)
+                line(-l,y+l,0,y) line(0,y,l,y+l)
+            end
+        elseif style=="Diamond" or style=="Hexagon" then
+            local n=style=="Diamond" and 4 or 6
+            for j=1,n do
+                local a,b=(j-1)*2*math.pi/n,j*2*math.pi/n
+                line(r*math.cos(a),r*math.sin(a),r*math.cos(b),r*math.sin(b))
+            end
+        elseif style=="Box" or style=="Corners" or style=="Brackets" then
+            for _,x in ipairs({-r,r}) do
+                for _,y in ipairs({-r,r}) do
+                    line(x,y,style=="Box" and 0 or x*.5,y)
+                    line(x,y,x,style=="Corners" and y*.5 or 0)
+                end
+            end
+        elseif style=="Star" then spokes(8,0,g,r)
+        elseif style=="Triad" then spokes(3,-90,g,r) dot()
+        elseif style=="Wings" then
+            line(-r,-l*.5,-g,0) line(g,0,r,-l*.5) dot()
+        else
+            spokes(4,0,g,r)
+            if style=="Cross Dot" then dot() end
+        end
+    end
+    local sight=make("Frame",gui,{Name="MondayReticle",Size=px(0,0),ZIndex=2,BackgroundTransparency=1,Visible=false})
+    local styleKey,mask,hudRef,scope,aiming
+    local function unmask()
+        if mask then mask:Destroy() mask=nil end
+    end
+    local function reticle(live,overlay)
+        local show=live and opt.cross and overlay and overlay.Enabled
+        local screen=show and overlay:FindFirstChild("ScreenSize")
+        local native=screen and screen:FindFirstChild("CodeCrosshair")
+        if native and not native:IsA("GuiObject") then native=nil end
+        if mask and (not native or mask.Parent~=native) then unmask() end
+        -- Preserve native visibility decisions, including CrossWhileScoped.
+        if native and not mask then mask=make("UIScale",native,{Scale=0}) end
+        sight.Visible=show and (not native or native.Visible) and (not screen or screen.Visible) or false
+        if sight.Visible then sight.Position=ringPosition() end
+        if sight.Visible or (panel.Visible and current==views.Crosshair.frame) then
+            local key=table.concat({opt.reticle,opt.crossColor,opt.length,opt.gap,opt.weight,tostring(opt.border)},"/")
+            if key~=styleKey then
+                buildSight(sight)
+                buildSight(sample)
+                styleKey=key
+            end
+        end
+    end
+    task.spawn(function()
+        local ok,bus=pcall(module,cfg.signals)
+        if not dead and ok and type(bus)=="table" and type(bus.Connect)=="function" then
+            local link=bus.Connect("AimStateChanged",function(v) aiming=v==true end)
+            if link then table.insert(connections,link) end
+        end
+    end)
+    local fcam,original,applied
+    local function cameraFov(cam,enabled)
+        if fcam and (not enabled or fcam~=cam) then
+            if fcam.Parent and fcam.FieldOfView==applied then fcam.FieldOfView=original end
+            fcam=nil
+        end
+        if not enabled then return end
+        if not fcam or cam.FieldOfView~=applied then original=cam.FieldOfView end
+        fcam=cam
+        if cam.FieldOfView~=opt.screenFov then cam.FieldOfView=opt.screenFov end
+        applied=cam.FieldOfView
+    end
+    local part,basePose,appliedPose
+    local function removeOffset()
+        if part and part.Parent and part.CFrame==appliedPose then part.CFrame=basePose end
+        part=nil
+    end
+    local function hands(cam,vm)
+        local root=vm and vm:IsA("Model") and vm.PrimaryPart
+        if not root or not root.Parent then return end
+        local offset=cam.CFrame:VectorToWorldSpace(Vector3.new(opt.horiz,opt.vert,-opt.depth)*vm:GetScale())
+        part,basePose=root,root.CFrame
+        root.CFrame=(basePose+offset)*CFrame.Angles(0,0,math.rad(opt.roll))
+        appliedPose=root.CFrame
+    end
+    local function updateView()
+        if dead then return end
+        local cam=workspace.CurrentCamera
+        local live=(opt.customFov or opt.hands or opt.cross) and active(cam,me.Character)
+        local overlay=live and pg:FindFirstChild("GunOverlay")
+        if overlay~=hudRef then
+            hudRef=overlay
+            scope=overlay and overlay:FindFirstChild("Scope",true)
+        end
+        local scoped=aiming or (scope and scope.Parent and scope.Visible)
+        cameraFov(cam,live and opt.customFov and not (opt.keepScope and scoped))
+        if live and opt.hands and not opt.third and not (opt.keepHands and scoped) then
+            hands(cam,workspace:FindFirstChild(cfg.view))
+        end
+        reticle(live,overlay)
+    end
+    run:BindToRenderStep(token.."ResetHands",Enum.RenderPriority.Camera.Value-1,removeOffset)
+    run:BindToRenderStep(token.."Optics",Enum.RenderPriority.Camera.Value+2,updateView)
+    -- Body yaw uses the same AlignOrientation as Client.Camera.JitterFix.
+    -- Pitch is a local pose on the R6 joints used by CharacterPoser.
+    local lastTick,randomYaw,phase=nil,0,0
+    local function angles(t)
+        local mode=opt.yawMode
+        local tick=math.floor(t*2)
+        local sign=tick%2==0 and 1 or -1
+        local y=180
+        if mode=="Static" then y=0
+        elseif mode=="Jitter" then y=180+opt.swing*sign
+        elseif mode=="Spin" then y=t*360
+        elseif mode=="Sway" then y=180+opt.swing*math.sin(2*math.pi*t)
+        elseif mode=="Switch" then y=90*sign
+        elseif mode=="Random" then
+            if tick~=lastTick then randomYaw=math.random()*2-1 lastTick=tick end
+            y=180+randomYaw*opt.swing
+        end
+        local p=opt.pitchMode
+        local tilt=p=="Down" and -68 or p=="Up" and 54 or p=="Jitter" and 48*sign or 0
+        return math.rad((y+opt.yawOffset)%360),math.rad(tilt)
+    end
+    local owner,prior,align,priorGoal,goal
+    local originalPose,written={},{}
+    local function clearPose()
+        for joint,cf in pairs(originalPose) do
+            if joint.Parent and joint.Transform==written[joint] then joint.Transform=cf end
+            originalPose[joint],written[joint]=nil,nil
+        end
+    end
+    local function release()
+        clearPose()
+        if owner and owner.Parent and owner.AutoRotate==false then owner.AutoRotate=prior end
+        if align and align.Parent and align.CFrame==goal then align.CFrame=priorGoal end
+        owner,align=nil,nil
+    end
+    local joints={"Right Shoulder","Left Shoulder","ToolGrip","Neck"}
+    local function turn(dt)
+        clearPose()
+        local char,cam=me.Character,workspace.CurrentCamera
+        if dead or not opt.anti or not active(cam,char) or (opt.pauseShot and char:GetAttribute("IsFiring")) then release() return end
+        local hum=char:FindFirstChildOfClass("Humanoid")
+        local root=char:FindFirstChild("HumanoidRootPart")
+        if not root or root.Anchored or hum.Sit or hum.PlatformStand then release() return end
+        local a=root:FindFirstChild(cfg.align)
+        if a and (not a:IsA("AlignOrientation") or not a.Enabled) then a=nil end
+        if owner~=hum or align~=a then
+            release()
+            owner,prior=hum,hum.AutoRotate
+            align,priorGoal=a,a and a.CFrame
+        end
+        if hum.AutoRotate then prior=true end
+        hum.AutoRotate=false
+        phase=(phase+dt*opt.tempo)%1024
+        local yaw,tilt=angles(phase)
+        local right=cam.CFrame.RightVector
+        local facing=CFrame.Angles(0,math.atan2(-right.Z,right.X)+yaw,0)
+        if a then
+            if a.CFrame~=goal then priorGoal=a.CFrame end
+            a.CFrame=facing
+            goal=a.CFrame
+        else
+            root.CFrame=CFrame.new(root.Position)*facing
+        end
+        local torso=char:FindFirstChild("Torso")
+        if torso and opt.pitchMode~="Natural" then
+            local pitch=math.rad(math.clamp(char:GetAttribute("AimPitch") or 0,-90,90))
+            for _,name in ipairs(joints) do
+                local j=torso:FindFirstChild(name)
+                if j and j:IsA("Motor6D") and j.Part0==torso and j.Part1 then
+                    local cf=j.C0
+                    local delta=(tilt-pitch)*(name=="Neck" and .52 or 1)
+                    local pivot=name=="Neck" and cf.Rotation or cf
+                    originalPose[j]=j.Transform
+                    j.Transform=pivot:Inverse()*CFrame.Angles(delta,0,0)*pivot*j.Transform
+                    written[j]=j.Transform
+                end
+            end
+        end
+    end
+    on(run.PreSimulation,turn)
+    local function reset()
+        removeOffset()
+        cameraFov(nil,false)
+        unmask()
+        release()
+        aiming,scope,hudRef=false,nil,nil
+    end
+    on(me.CharacterRemoving,reset)
+    function fx.resetView()
+        run:UnbindFromRenderStep(token.."ResetHands")
+        run:UnbindFromRenderStep(token.."Optics")
+        reset()
+    end
+end
+
 local before,after=token.."Undo",token.."View"
 on(gui.Destroying,function()
     dead=true
+    fx.resetView()
     fx.cleanup()
     stopStrafe()
     clearESP()

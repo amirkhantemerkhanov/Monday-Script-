@@ -1,4 +1,4 @@
--- Monday HvH 2.8 | client Luau
+-- Monday HvH 2.9 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -42,6 +42,7 @@ local opt={aim=false,ring=true,radius=70,part="Head",chance=100,bots=true,
     tracers=false,traceStyle="Neon",traceColor="Orange",traceRainbow=false,
     traceWidth=7,traceLife=.55,traceAlpha=90,traceSpark=true,
     dynamic=false,camMode="Cinema",camSmooth=65,camOrbit=40,camLift=65,camPull=1.25,
+    skin=false,skinName="Котокрол",skinAccent="Off",skinTail=true,skinSpin=true,
     customHand=false,skinGun="Solar Saber",skinKnife="Karambit",skinColor="Orange",
     finish="Neon",skinScale=1,skinTilt=0,stockScope=true,
     hands=false,depth=.35,horiz=0,vert=0,roll=0,keepHands=true}
@@ -120,7 +121,7 @@ local function text(parent,title,x,y,w,h,size,button)
     end
     return obj
 end
-local panel=tile(gui,0,0,258,322,white,.115)
+local panel=tile(gui,0,0,258,236,white,.115)
 panel.Active=true
 panel.ZIndex=5
 panel.AnchorPoint=mid
@@ -181,8 +182,11 @@ end
 layout()
 on(gui:GetPropertyChangedSignal("AbsoluteSize"),layout)
 local sliding,editing
+local function endSlide()
+    if sliding then sliding.page.ScrollingEnabled=true sliding=nil end
+end
 local function openMenu(yes)
-    sliding=nil
+    endSlide()
     panel.Visible=yes
     saveProfile()
     if yes then
@@ -220,24 +224,31 @@ on(input.InputBegan,function(i,used)
 end)
 local playSound
 local muted=rgb(231,182,116)
-local function group()
-    return make("Frame",panel,{BackgroundTransparency=1,Position=px(12,49),
-        Size=UDim2.new(1,-24,1,-49),Visible=false})
+local nav={}
+local function group(content)
+    -- Leave the header and tabs outside the scrolling area. The 234px rows
+    -- retain their original dimensions, with a separate gutter for the thumb.
+    return make("ScrollingFrame",panel,{BackgroundTransparency=1,BorderSizePixel=0,
+        Position=px(12,49),Size=px(241,135),CanvasSize=px(0,content or 0),
+        ScrollingDirection=Enum.ScrollingDirection.Y,ScrollBarThickness=3,
+        ScrollBarImageColor3=orange,ScrollBarImageTransparency=.22,
+        ElasticBehavior=Enum.ElasticBehavior.Never,ClipsDescendants=true,
+        Active=true,Visible=false})
 end
-local home=group()
-local visuals=group()
-local effects=group()
-local more=group()
-local style=group()
+local home=group(222)
+local visuals=group(222)
+local effects=group(267)
+local more=group(222)
+local style=group(263)
 local refreshers,widgets={},{}
 local function toggle(key)
     opt[key]=not opt[key]
-    if key=="dynamic" and opt.dynamic and not opt.third then
+    if (key=="dynamic" or key=="skin") and opt[key] and not opt.third then
         opt.third=true
         refreshers.third()
-    elseif key=="third" and not opt.third and opt.dynamic then
-        opt.dynamic=false
-        refreshers.dynamic()
+    elseif key=="third" and not opt.third then
+        if opt.dynamic then opt.dynamic=false refreshers.dynamic() end
+        if opt.skin then opt.skin=false refreshers.skin() end
     end
     refreshers[key]()
     saveProfile()
@@ -247,12 +258,16 @@ local menu=home
 local current=home
 home.Visible=true
 local function view(page,name,height)
-    sliding=nil
+    endSlide()
     current.Visible=false
     current=page
     title.Text=name
     close.Text=page==menu and "×" or "‹"
-    panel.Size=px(258,page==effects and 367 or height)
+    local main=page==menu
+    local h=main and 236 or math.min(246,height)
+    panel.Size=px(258,h)
+    page.Size=px(241,main and 135 or h-57)
+    for tab,bar in pairs(nav) do bar.Visible=main and tab==page end
     layout()
     page.Position=px(12,54)
     page.Visible=true
@@ -260,7 +275,7 @@ local function view(page,name,height)
     saveProfile()
 end
 on(close.Activated,function()
-    if current==menu then openMenu(false) else view(menu,"Monday",322) end
+    if current==menu then openMenu(false) else view(menu,"Monday",236) end
 end)
 local function switch(parent,y,name,key,main)
     local row=tile(parent,0,y,234,40,slate)
@@ -311,18 +326,35 @@ local function slider(parent,y,r)
     refresh()
     local touch=text(row,"",0,20,234,36,12,true)
     on(touch.InputBegan,function(i)
-        if i.UserInputType==Enum.UserInputType.Touch or i.UserInputType==Enum.UserInputType.MouseButton1 then
-            sliding={input=i,change=change}
-            change(i.Position.X)
+        local mouse=i.UserInputType==Enum.UserInputType.MouseButton1
+        if not sliding and (mouse or i.UserInputType==Enum.UserInputType.Touch) then
+            sliding={input=i,change=change,page=parent,origin=i.Position,locked=mouse}
+            if mouse then parent.ScrollingEnabled=false change(i.Position.X) end
         end
     end)
 end
 on(input.InputChanged,function(i)
-    if sliding and (i==sliding.input or (sliding.input.UserInputType==Enum.UserInputType.MouseButton1
-        and i.UserInputType==Enum.UserInputType.MouseMovement)) then sliding.change(i.Position.X) end
+    local s=sliding
+    if not s or (i~=s.input and not (s.input.UserInputType==Enum.UserInputType.MouseButton1
+        and i.UserInputType==Enum.UserInputType.MouseMovement)) then return end
+    if not s.locked then
+        local dx=math.abs(i.Position.X-s.origin.X)
+        local dy=math.abs(i.Position.Y-s.origin.Y)
+        if math.max(dx,dy)<6 then return end
+        if dy>=dx then endSlide() return end
+        s.locked=true
+        s.page.ScrollingEnabled=false
+    end
+    s.change(i.Position.X)
 end)
-on(input.InputEnded,function(i) if sliding and i==sliding.input then sliding=nil saveProfile() end end)
-on(input.WindowFocusReleased,function() sliding=nil drag=nil end)
+on(input.InputEnded,function(i)
+    if sliding and i==sliding.input then
+        if not sliding.locked and i.UserInputState~=Enum.UserInputState.Cancel then sliding.change(i.Position.X) end
+        endSlide()
+        saveProfile()
+    end
+end)
+on(input.WindowFocusReleased,function() endSlide() drag=nil end)
 local function options(parent,y,key,names)
     local row=tile(parent,0,y,234,40,slate)
     local buttons={}
@@ -343,12 +375,15 @@ local function options(parent,y,key,names)
     refresh()
 end
 for _,tab in ipairs({home,visuals,effects,more,style}) do
+    local bar=make("Frame",panel,{Position=px(12,190),Size=px(234,34),
+        BackgroundTransparency=1,Visible=false})
+    nav[tab]=bar
     for i,entry in ipairs({{home,"Play"},{visuals,"Visuals"},{effects,"FX"},{more,"More"},{style,"Style"}}) do
-        local btn=text(tab,entry[2],(i-1)*47,tab==effects and 271 or 226,45,34,11,true)
+        local btn=text(bar,entry[2],(i-1)*47,0,45,34,11,true)
         btn.BackgroundTransparency=0
         btn.BackgroundColor3=tab==entry[1] and gold or slate
         btn.TextColor3=tab==entry[1] and ink or white
-        on(btn.Activated,function() menu=entry[1] view(menu,"Monday",322) end)
+        on(btn.Activated,function() menu=entry[1] view(menu,"Monday",236) end)
     end
 end
 local palette={Orange=orange,Mint=rgb(110,239,201),Red=rgb(255,76,85),Blue=rgb(87,174,255),Gold=gold,
@@ -440,7 +475,11 @@ local pages={
         {"Style","traceStyle",{"Neon","Comet","Rail","Lightning","Helix","Dashes","Pulse","Classic"}},
         {"Color","traceColor","palette"},{"Rainbow","traceRainbow"},
         {"Width","traceWidth",2,22,1},{"Lifetime","traceLife",.15,1.8,.05," s"},
-        {"Opacity","traceAlpha",10,100,5,"%"},{"Impact flash","traceSpark"}}}
+        {"Opacity","traceAlpha",10,100,5,"%"},{"Impact flash","traceSpark"}}},
+    {"Skin","skin",{{"Character","skinName",{"Котокрол","Big Floppa","Maxwell","Doge","Cheems","Bingus",
+        "OIIA Cat","Pop Cat","Keyboard Cat","Grumpy Cat","Jinx","Smudge","Walter","Gabe",
+        "Pedro","Moo Deng","Pesto","Niko","Capybara","Punch"}},
+        {"Collar","skinAccent",{"Off","Gold","Ice","Rose"}},{"Tail","skinTail"},{"Turn preview","skinSpin"}}}
 }
 pages[20][3][2][3]=pages[20][3][1][3]
 local binds={}
@@ -508,7 +547,7 @@ local function installProfile()
                 binds[k]={x=math.clamp(b.x,0,1),y=math.clamp(b.y,0,1),size=math.clamp(math.floor(b.size+.5),64,176),code=code}
             end
         end
-        if opt.dynamic then opt.third=true end
+        if opt.dynamic or opt.skin then opt.third=true end
         if data.tab=="Style" then menu=style elseif data.tab=="More" then menu=more elseif data.tab=="Visuals" then menu=visuals elseif data.tab=="FX" then menu=effects end
         if type(data.open)=="boolean" then panel.Visible=data.open end
     end
@@ -555,7 +594,7 @@ local function installProfile()
     return function(views)
         local page=best and views[best.page]
         if page and page.tab==menu then view(page.frame,best.page,page.height)
-        else view(menu,"Monday",322) end
+        else view(menu,"Monday",236) end
         ready=true
         if not best or not best.colorRevision then saveProfile() end
     end
@@ -633,20 +672,31 @@ local function handPicker(parent,y,compact)
     update(0)
     return y+height+5
 end
-handPicker(style,90,true)
+handPicker(style,135,true)
 local preview,info,sample
 local fxStatus
 for i,def in ipairs(pages) do
     local isLag=def[2]=="fakeLag"
     local isTrace=def[2]=="tracers"
     local tab=(isLag or isTrace) and effects or i>=19 and style or i<=5 and home or (i<=10 and visuals or i<=14 and effects or more)
-    local row=switch(tab,(isTrace and 5 or isLag and 4 or i>=19 and i-19 or i>=15 and i-15 or (i-1)%5)*45,def[1],def[2],true)
+    local row=switch(tab,(def[2]=="skin" and 2 or isTrace and 5 or isLag and 4 or i>=19 and i-19 or i>=15 and i-15 or (i-1)%5)*45,def[1],def[2],true)
     local gear=text(row,"⚙",193,3,34,34,20,true)
     gear.BackgroundColor3=ink
     gear.BackgroundTransparency=.35
     gear.TextColor3=muted
     local page=group()
     local y=0
+    if def[2]=="skin" then
+        local card=tile(page,0,0,234,132,ink,.18)
+        gradient(card,rgb(47,34,25),rgb(24,20,19))
+        local viewport=make("ViewportFrame",card,{Size=px(228,128),Position=px(3,2),
+            BackgroundTransparency=1,Ambient=rgb(165,160,164),LightColor=rgb(255,239,218),
+            LightDirection=Vector3.new(-.7,-.8,.42)})
+        local camera=make("Camera",viewport,{FieldOfView=34})
+        viewport.CurrentCamera=camera
+        fx.skinPreview={page=page,viewport=viewport,camera=camera}
+        y=137
+    end
     for _,r in ipairs(def[3]) do
         if r[2]=="skinGun" then y=handPicker(page,y,false)-45
         elseif r[2]=="skinKnife" then y=y-45
@@ -687,6 +737,7 @@ for i,def in ipairs(pages) do
         on(test.Activated,function() fx.preview(def[2]) end)
         y=y+44
     end
+    page.CanvasSize=px(0,y+2)
     views[def[1]]={frame=page,height=y+59,tab=tab}
     on(gear.Activated,function() view(page,def[1],y+59) end)
 end
@@ -2635,6 +2686,399 @@ do
         detach()
     end
 end
+-- Local costumes for the place's six-part avatars. Each decoration follows
+-- the corresponding existing limb. No extra Humanoid, constraints or tools.
+do
+    local V,N,A=Vector3.new,CFrame.new,CFrame.Angles
+    local pi=math.pi
+    local parts={"Torso","Head","Left Arm","Right Arm","Left Leg","Right Leg"}
+    local rest={N(),N(0,1.5,0),N(-1.5,0,0),N(1.5,0,0),N(-.5,-2,0),N(.5,-2,0)}
+    local function color(n)
+        return rgb(math.floor(n/65536),math.floor(n/256)%256,n%256)
+    end
+    local black,snow,cream,pink=color(0x131621),color(0xFAF9F5),color(0xFCE8CC),color(0xEE9C9E)
+    local accents={Gold=color(0xFFB438),Ice=color(0x61DEFA),Rose=color(0xFA668B)}
+    -- Coat, muzzle, eye, contour and the shape of the ears.
+    local styles={
+        ["Котокрол"]={0xA6ACB9,0xF8F6F0,0x839EC6,"bunny"},
+        ["Big Floppa"]={0xBA7446,0xFBE6C7,0xACBD87,"caracal"},
+        Maxwell={0x24242D,0xFFFAF1,0xCFD66C,"cat"},
+        Doge={0xDF9A50,0xF9E5C5,0x79452B,"shiba"},
+        Cheems={0xDEA958,0xFFF0C9,0x6B4526,"shiba"},
+        Bingus={0xDDABA6,0xF3CCC4,0x91BEB4,"sphynx"},
+        ["OIIA Cat"]={0x877A70,0xDACBB9,0xB5B275,"tabby"},
+        ["Pop Cat"]={0xFFFAED,0xFFFFFF,0x97B692,"cat"},
+        ["Keyboard Cat"]={0xDA8942,0xFFE3B9,0xBDC77C,"tabby"},
+        ["Grumpy Cat"]={0xE8DACA,0xFFF7E9,0x83C3E9,"cat"},
+        Jinx={0x21212D,0x292938,0xE8D55F,"cat"},
+        Smudge={0xF0EDE5,0xFFFFFF,0xA6BC7B,"cat"},
+        Walter={0xF2EDE5,0xFFFDFA,0x5B4834,"bull"},
+        Gabe={0xF2E5D3,0xFFF8F0,0x533825,"spitz"},
+        Pedro={0x827F80,0xF7F1E7,0x764826,"raccoon"},
+        ["Moo Deng"]={0x7D757F,0xD3979A,0x573D44,"hippo"},
+        Pesto={0x5D483C,0x44322C,0x3B2926,"penguin"},
+        Niko={0xA0A3A7,0xD9D7CF,0x302D2D,"seal"},
+        Capybara={0xAA7349,0x815031,0x6D4526,"capy"},
+        Punch={0x95644B,0xEDAB8E,0x724026,"monkey"}
+    }
+    local function build(rig)
+        local name=opt.skinName
+        local def=styles[name] or styles["Котокрол"]
+        local fur,bib,iris,kind=color(def[1]),color(def[2]),color(def[3]),def[4]
+        local shade=fur:Lerp(black,.34)
+        local light=fur:Lerp(snow,.2)
+        local socks=name=="Maxwell" or name=="Котокрол" or kind=="shiba"
+        local shirt=name=="Keyboard Cat" and color(0x72BBE6)
+        local flipper=kind=="seal" or kind=="penguin"
+        local hefty=kind=="hippo" or flipper or name=="Cheems" or name=="OIIA Cat"
+        local enamel=Enum.Material.SmoothPlastic
+        local model=Instance.new("Model")
+        model.Name="MondayCostume"
+        rig.model,rig.objects,rig.localCF,rig.frames,rig.links=model,{},{},{},{}
+        local bone=1
+        local function add(shape,c,x,y,z,w,h,d,rz,rx,ry,m)
+            local p=Instance.new(shape=="w" and "WedgePart" or "Part")
+            p.Name=parts[bone]
+            p.Anchored=true
+            p.CastShadow=false
+            p.CanCollide=false
+            p.CanQuery=false
+            p.CanTouch=false
+            p.Color=c
+            p.Material=m or enamel
+            p.Size=V(w,h,d)
+            if shape=="o" then
+                local mesh=Instance.new("SpecialMesh")
+                mesh.MeshType=Enum.MeshType.Sphere
+                mesh.Scale=V(1,1,1)
+                mesh.Parent=p
+            elseif shape=="c" then p.Shape=Enum.PartType.Cylinder end
+            local cf=N(x,y,z)*A(rx or 0,ry or 0,rz or 0)
+            local i=#rig.objects+1
+            rig.objects[i],rig.localCF[i],rig.links[i]=p,cf,bone
+            p.CFrame=rest[bone]*cf
+            p.Parent=model
+            return p
+        end
+        local function box(...)return add("b",...)end
+        local function oval(...)return add("o",...)end
+        local function coin(c,x,y,z,size,d,m)
+            return add("c",c,x,y,z,d,size,size,0,0,pi/2,m)
+        end
+        local function disk(c,x,y,z,size,h)
+            return add("c",c,x,y,z,h,size,size,pi/2)
+        end
+        local function stripe(c,x,y,z,w,h,d,a)
+            oval(c,x,y,z,w,h,d,a or 0)
+        end
+        local function furball(c,x,y,z,size)
+            oval(c,x,y,z,size,size,size)
+        end
+        local function curl(c,scale)
+            for i=0,8 do
+                local a=i*.48
+                local r=(.61-.029*i)*scale
+                oval(i>5 and bib or c,math.sin(a)*r,-.23-math.cos(a)*r,.706+.337*math.min(1,i/2)+(hefty and .16 or 0),.725*scale,.514*scale,.554*scale,a)
+            end
+        end
+        -- The torso and paw pads follow the original pose, including jumps.
+        local width=hefty and 2.56 or 2.17
+        local depth=hefty and 1.94 or 1.59
+        local coat=shirt or fur
+        oval(coat,0,-.02,0,width,2.49,depth)
+        oval(coat,0,.55,0,2.04,1.59,1.54)
+        if not shirt and kind~="penguin" and kind~="capy" then
+            oval(bib,0,.02,-depth*.337,1.47,2.126,depth*.406)
+        end
+        if opt.skinTail then
+            if kind=="bunny" then
+                furball(snow,0,-.62,.935,.888)
+                for j=0,4 do
+                    local a=j*pi*.4
+                    furball(j%2==0 and bib or snow,.235*math.sin(a),-.62+.244*math.cos(a),1.12,.41)
+                end
+            elseif kind=="shiba" or kind=="spitz" then curl(fur,1)
+            elseif kind=="raccoon" or kind=="tabby" or kind=="cat" or kind=="monkey"
+                or kind=="sphynx" or kind=="caracal" or kind=="bull" then
+                local length=kind=="caracal" and 10 or 14
+                for i=0,length do
+                    local a=i/length
+                    local x=math.sin(a*2.96)*.78
+                    local y=-.815+1.417*a
+                    local col=fur
+                    if kind=="raccoon" then col=i%4<2 and black or light
+                    elseif kind=="tabby" then col=i%4<2 and shade or fur
+                    elseif kind=="caracal" and a>=.76 then col=black
+                    elseif name=="Grumpy Cat" then col=color(0x5C433A)
+                    elseif kind=="monkey" then col=shade end
+                    local d=kind=="raccoon" and .64 or kind=="sphynx" and .195 or .361
+                    local tangent=-math.atan(2.309*math.cos(a*2.96)/1.417)
+                    d=d*(1-.21*a)
+                    oval(col,x,y,.59+.56*math.min(1,a*2.6)+(hefty and .16 or 0),
+                        d,d+.275,d+.052,tangent)
+                end
+            elseif flipper then
+                for s=-1,1,2 do oval(shade,s*.29,-.889,.74,.522,.38,.965,0,.4,s*.54) end
+            elseif kind=="hippo" then oval(shade,0,-.678,.885,.19,.55,.17,.134) end
+        end
+        if kind=="tabby" or kind=="bunny" then
+            for i=-1,1 do
+                for s=-1,1,2 do
+                    stripe(shade,s*.554,i*.373+.042,depth*.418,.705,.104,.162,s*.32)
+                end
+            end
+        elseif kind=="seal" then
+            for i=1,8 do
+                oval(shade,.62*math.sin(i*3.65),.071+.62*math.cos(i*1.42),.879,.173,.137,.122)
+            end
+        end
+        local accent=accents[opt.skinAccent]
+        if accent then
+            oval(accent,0,.907,0,2.074,.336,1.775)
+            coin(accent,0,.682,-.873,.327,.106,Enum.Material.Metal)
+            coin(cream,0,.689,-.934,.147,.051)
+            box(accent,0,.89,.878,.328,.271,.077)
+        end
+        for s=-1,1,2 do
+            bone=s<0 and 3 or 4
+            local arm=shirt or (kind=="raccoon" and shade or fur)
+            oval(arm,-s*.093,.099,0,flipper and .88 or 1.085,2.042,flipper and 1.193 or 1.049)
+            if shirt then
+                oval(shirt,-s*.093,.479,0,1.163,1.333,1.125)
+                oval(fur,-s*.065,-.519,0,.988,.932,.901)
+            end
+            local paw=socks and bib or kind=="raccoon" and black or kind=="monkey" and bib or fur
+            if not flipper then
+                oval(paw,0,-.785,-.047,.909,.687,.99)
+                for j=-1,1 do oval(paw,j*.222,-.871,-.34,.355,.389,.462) end
+                oval(kind=="hippo" and shade or pink,0,-1.111,-.087,.382,.079,.364)
+            end
+            bone=s<0 and 5 or 6
+            local foot=kind=="penguin" and black or paw
+            oval(fur,0,.105,0,1.026,2.08,1.144)
+            oval(foot,0,-.684,-.177,1.022,.711,1.335)
+            for j=-1,1 do
+                oval(foot,j*.255,-.735,-.625,.425,.491,.627)
+                if kind=="hippo" or kind=="penguin" then oval(shade,j*.255,-.817,-.936,.161,.214,.137) end
+            end
+            if kind=="tabby" then oval(shade,0,-.355,.426,.726,.102,.227) end
+        end
+        bone=2
+        local dark=color(0x503731)
+        local headW=kind=="bull" and 1.941 or kind=="caracal" and 2.03 or 2.244
+        local headH=kind=="bull" and 2.11 or kind=="bunny" and 1.942 or 1.863
+        local eyeX,eyeY,eyeZ,eyeD=.435,.126,-.856,.384
+        local dog=kind=="shiba" or kind=="spitz" or kind=="bull"
+        local grumpy=name=="Grumpy Cat"
+        local pop=name=="Pop Cat"
+        oval(fur,0,.06,0,headW,headH,1.904)
+        if kind=="bunny" then
+            for s=-1,1,2 do
+                oval(fur,s*.477,1.323,.076,.66,1.856,.604,-s*.198)
+                oval(pink,s*.48,1.367,-.112,.391,1.494,.329,-s*.198)
+                oval(bib,s*.699,-.195,-.443,.875,.648,.744)
+            end
+            eyeD=.515
+        elseif kind=="hippo" then
+            eyeX,eyeY,eyeZ,eyeD=.627,.292,-.777,.242
+            for s=-1,1,2 do
+                oval(fur,s*.862,.759,.106,.425,.529,.342,-s*.55)
+                oval(pink,s*.865,.775,-.013,.238,.316,.153,-s*.55)
+                oval(fur,s*.638,.287,-.623,.433,.434,.361)
+                oval(pink,s*.822,-.063,-.604,.448,.235,.232)
+            end
+        elseif kind=="monkey" or kind=="capy" or kind=="raccoon" then
+            for s=-1,1,2 do
+                local x=kind=="monkey" and 1.016 or .778
+                local y=kind=="monkey" and .144 or .714
+                oval(fur,s*x,y,0,.65,.642,.394)
+                oval(kind=="monkey" and bib or shade,s*x,y,-.137,.411,.433,.201)
+                if kind=="monkey" then oval(bib,s*.323,.102,-.709,.983,1.076,.528) end
+                if kind=="raccoon" then
+                    oval(bib,s*.519,.107,-.722,1.183,.87,.341,-s*.442)
+                    oval(black,s*.535,.048,-.871,1.014,.576,.243,-s*.413)
+                end
+            end
+            if kind=="capy" then
+                eyeX,eyeY,eyeZ,eyeD=.65,.09,-.796,.164
+                oval(color(0xFF861F),0,1.124,0,.815,.674,.809)
+                oval(color(0x528F39),.139,1.46,0,.452,.131,.245,.278)
+            elseif kind=="monkey" then eyeZ=-.979 eyeD=.467
+            else eyeZ=-1 eyeD=.316 end
+        elseif kind=="penguin" then
+            eyeX,eyeY,eyeZ,eyeD=.561,.161,-.808,.251
+            for j=-2,2 do oval(shade,j*.266,.862-.04*math.abs(j),0,.292,.398,.493,-j*.161) end
+        elseif kind=="seal" then
+            eyeX,eyeY,eyeD=.524,.148,.284
+            for s=-1,1,2 do oval(bib,s*.224,-.23,-.861,.723,.626,.514)end
+        else
+            local h=kind=="caracal" and 1.244 or kind=="sphynx" and 1.342 or kind=="bull" and 1.043 or .867
+            for s=-1,1,2 do
+                local ear=grumpy and dark or pop and color(0xAE7650) or fur
+                local tilt=kind=="caracal" and -.401 or kind=="sphynx" and -.52 or -.254
+                if name=="Jinx" then tilt=-.94 end
+                local x,y=s*(kind=="sphynx" and .927 or .756),.677
+                oval(ear,x,y,.067,.773,h,.62,s*tilt)
+                oval(pink:Lerp(fur,.12),x,y+.014,-.103,.544,h*.735,.345,s*tilt)
+                oval(ear,x-s*math.sin(tilt)*h*.371,y+h*.356,.041,.402,.55*h,.387,s*tilt)
+                if kind=="caracal" then
+                    oval(black,s*.981,1.184,.101,.31,.64,.391,s*tilt)
+                    for j=1,3 do oval(black,s*(1.03+j*.042),1.572,0,.061,.733-j*.056,.097,-s*(.161+j*.094)) end
+                    box(black,s*.746,-.038,-.754,.072,.484,.046,-s*.812)
+                end
+                if grumpy then oval(dark,s*.503,.138,-.736,.773,.869,.458,-s*.414) eyeZ=-.964 end
+                if pop then oval(ear,s*.751,.468,.252,.796,.734,.982) end
+                if kind=="shiba" then oval(cream,s*.458,.396,-.781,.334,.134,.154,s*.13) end
+                if kind=="spitz" then
+                    for j=1,5 do oval(snow,s*(.82+.185*math.sin(j*.75)),.887-j*.302,-.128,.52,.69,.78,s*.357) end
+                end
+            end
+            if kind=="sphynx" or kind=="tabby" then
+                for j=-1,1 do oval(shade,j*.214,.667,-.689,.085,.501,.128,-j*.38,-.601)end
+                for j=-2,2 do stripe(shade,j*.29,.44,.761-.034*j*j,.114,.764,.211,-j*.254)end
+            end
+            if name=="Jinx" then eyeD=.617 eyeZ=-.868 end
+            if name=="Maxwell" then
+                oval(bib,0,-.284,-.892,.583,.791,.23)
+                oval(bib,0,-.525,-.714,1.246,.73,.319)
+            end
+            if name=="Cheems" then eyeD=.24 eyeY=.084
+            elseif name=="Doge" then eyeD=.304
+            elseif kind=="bull" then eyeD=.16 eyeX=.612 eyeZ=-.754
+            elseif kind=="caracal" then eyeD=.327 eyeX=.514 end
+        end
+        for s=-1,1,2 do
+            local x=s*eyeX
+            local shift=name=="Doge" and -.049 or 0
+            if name=="Cheems" or name=="Smudge" or kind=="capy" then
+                oval(black,x,eyeY,eyeZ,.291,.091,.122,-s*.19)
+            else
+                oval(black,x,eyeY,eyeZ,eyeD*1.086,eyeD*1.032,.151)
+                oval(iris,x,eyeY,eyeZ-.042,eyeD*.976,eyeD*.941,.132)
+                oval(black,x+shift,eyeY,eyeZ-.092,eyeD*.661,eyeD*.811,.122)
+                local glint=eyeD*.228
+                furball(snow,x+shift-eyeD*.149,eyeY+eyeD*.182,eyeZ-.151,glint)
+                if grumpy then box(dark,x,eyeY+.142,eyeZ-.116,.446,.119,.095,s*.374)end
+            end
+        end
+        if kind=="hippo" then
+            oval(black,0,-.484,-.884,1.7,.785,.722)
+            oval(pink,0,-.683,-1.036,1.29,.336,.634)
+            oval(bib,0,-.165,-1.096,1.72,.64,.756)
+            for s=-1,1,2 do oval(shade,s*.43,-.073,-1.401,.213,.172,.122)end
+        elseif kind=="penguin" then
+            oval(black,0,-.124,-1.097,.522,.458,.977)
+            oval(color(0xD89950),0,-.258,-1.29,.426,.113,.621)
+        elseif kind=="capy" or kind=="bull" then
+            oval(kind=="bull" and snow or bib,0,-.283,-.842,1.298,1.117,1.124)
+            oval(black,0,-.185,-1.36,kind=="bull" and .749 or .478,.392,.254)
+            for s=-1,1,2 do oval(shade,s*.172,-.133,-1.486,.102,.066,.064)end
+        elseif kind=="monkey" then
+            oval(bib,0,-.364,-.961,1.071,.72,.417)
+            for s=-1,1,2 do oval(dark,s*.052,-.177,-1.158,.066,.078,.054)end
+            oval(dark,0,-.481,-1.16,.175,.141,.075)
+        elseif pop then
+            oval(black,0,-.443,-.951,1.102,.943,.35)
+            oval(color(0xED8489),0,-.715,-1.068,.653,.281,.114)
+            oval(pink,0,.004,-1.041,.161,.108,.092)
+        elseif dog then
+            oval(bib,0,-.32,-.807,1.511,.82,.651)
+            oval(black,0,-.411,-1.114,.537,.231,.134)
+            if kind=="spitz" then oval(pink,0,-.54,-1.164,.262,.298,.101)end
+            oval(black,0,-.125,-1.117,.397,.235,.186)
+        else
+            local z=kind=="seal" and -1.065 or name=="Maxwell" and -1.027 or -.952
+            for s=-1,1,2 do
+                oval(bib,s*.176,-.224,z,.504,.389,.299)
+                for j=1,3 do
+                    box(name=="Jinx" and light or shade,s*.649,-.226-j*.085,z-.069,.66,.022,.025,-s*(j-2)*.157)
+                end
+                if grumpy or name=="Smudge" then box(black,s*.117,-.377,z-.158,.299,.057,.052,-s*.456)end
+            end
+            oval(kind=="seal" and black or kind=="caracal" and black or pink,0,-.11,z-.163,.212,.128,.096)
+            if name=="Smudge" then oval(dark,0,-.427,z-.129,.392,.182,.116)end
+        end
+        model.WorldPivot=N()
+    end
+    local live,sampleRig={},{}
+    local function discard(rig)
+        if rig.model then rig.model:Destroy() end
+        table.clear(rig)
+    end
+    local function ensure(rig,parent)
+        if rig.model and (rig.name~=opt.skinName or rig.accent~=opt.skinAccent or rig.tail~=opt.skinTail
+            or rig.model.Parent~=parent) then discard(rig) end
+        if not rig.model then
+            build(rig)
+            rig.name,rig.accent,rig.tail=opt.skinName,opt.skinAccent,opt.skinTail
+            rig.started=os.clock()
+            rig.model.Parent=parent
+        end
+    end
+    local function preview()
+        local ui=fx.skinPreview
+        if not ui or not panel.Visible or current~=ui.page then
+            if sampleRig.model then discard(sampleRig) end
+            return
+        end
+        ensure(sampleRig,ui.viewport)
+        local t=os.clock()-sampleRig.started
+        local yaw=opt.skinSpin and math.max(0,t-.85)*.94 or 0
+        local y=opt.skinName=="Котокрол" and .41 or .11
+        ui.camera.CFrame=CFrame.lookAt(V(math.sin(yaw)*12.64,y+.47,-math.cos(yaw)*12.64),V(0,y,0))
+    end
+    local targets={}
+    local function fit(char)
+        if not opt.skin or not opt.third or not char or not savedCam or savedCam~=workspace.CurrentCamera or dead then
+            if live.model then discard(live) end
+            return
+        end
+        for i,name in ipairs(parts) do
+            local p=char:FindFirstChild(name)
+            if not p or not p:IsA("BasePart") then discard(live) return end
+            targets[i]=p.CFrame
+        end
+        ensure(live,savedCam)
+        local fade=shoulder.fade
+        for i,p in ipairs(live.objects) do
+            live.frames[i]=targets[live.links[i]]*live.localCF[i]
+            if fade~=live.fade then p.LocalTransparencyModifier=fade end
+        end
+        live.fade=fade
+        workspace:BulkMoveTo(live.objects,live.frames,Enum.BulkMoveMode.FireCFrameChanged)
+        -- Hide only the native appearance. Keep tools and viewmodel decisions intact.
+        for _,p in ipairs(char:GetChildren()) do
+            if p:IsA("BasePart") then
+                if p.LocalTransparencyModifier~=1 then
+                    if transparency[p]==nil then transparency[p]=p.LocalTransparencyModifier end
+                    p.LocalTransparencyModifier=1
+                end
+                if p.Name=="Head" then show(p,1) end
+            elseif p:IsA("Accessory") then show(p,1) end
+        end
+    end
+    local warned=false
+    local function runSkin(f,rig,arg)
+        if rig.retry and os.clock()<rig.retry then return end
+        local ok,err=pcall(f,arg)
+        if not ok then
+            discard(rig)
+            rig.retry=os.clock()+1
+            if not warned then warn("Monday Skin",err) warned=true end
+        end
+    end
+    function fx.skinFrame(char)
+        if dead then return end
+        if sampleRig.model or (fx.skinPreview and current==fx.skinPreview.page and panel.Visible) then
+            runSkin(preview,sampleRig)
+        end
+        if opt.skin or live.model then runSkin(fit,live,char) end
+    end
+    function fx.clearSkin()
+        discard(live)
+        discard(sampleRig)
+    end
+end
 -- Reticle geometry is rebuilt only on a style change.
 local function installOptics()
     local function buildSight(parent)
@@ -3395,6 +3839,7 @@ local function installOptics()
     local function drawCharacter()
         local char=me.Character
         local custom=fx.handFrame and fx.handFrame(char)
+        if fx.skinFrame then fx.skinFrame(char) end
         if dead or not opt.third or not char or not savedCam or savedCam~=workspace.CurrentCamera then
             clearGun()
             if opt.third and monitor then monitor.Visible=false end
@@ -3548,6 +3993,7 @@ local function installOptics()
         undo()
         resetShoulder()
         if fx.clearHand then fx.clearHand() end
+        if fx.clearSkin then fx.clearSkin() end
         clearGun()
         release()
         fx.scoped=false

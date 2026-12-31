@@ -1,4 +1,4 @@
--- Monday HvH 2.5 | client Luau
+-- Monday HvH 2.6 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -37,6 +37,9 @@ local opt={aim=false,ring=true,radius=70,part="Head",chance=100,bots=true,
     cross=false,reticle="Classic",crossColor="Gold",length=7,gap=3,weight=2,border=true,
     anti=false,yawMode="HvH",yawOffset=0,pitchMode="Down",swing=48,tempo=3,pauseShot=true,poseMeter=true,sharePitch=true,fpPose=true,bodyLean=16,
     customFov=false,screenFov=90,keepScope=true,
+    dynamic=false,camMode="Cinema",camSmooth=65,camOrbit=40,camLift=65,camPull=1.25,
+    customHand=false,skinGun="Solar Saber",skinKnife="Karambit",skinColor="Orange",
+    finish="Neon",skinScale=1,skinTilt=0,stockScope=true,
     hands=false,depth=.35,horiz=0,vert=0,roll=0,keepHands=true}
 local connections={}
 local function on(event,fn)
@@ -221,9 +224,17 @@ local home=group()
 local visuals=group()
 local effects=group()
 local more=group()
+local style=group()
 local refreshers,widgets={},{}
 local function toggle(key)
     opt[key]=not opt[key]
+    if key=="dynamic" and opt.dynamic and not opt.third then
+        opt.third=true
+        refreshers.third()
+    elseif key=="third" and not opt.third and opt.dynamic then
+        opt.dynamic=false
+        refreshers.dynamic()
+    end
     refreshers[key]()
     saveProfile()
 end
@@ -327,9 +338,9 @@ local function options(parent,y,key,names)
     end
     refresh()
 end
-for _,tab in ipairs({home,visuals,effects,more}) do
-    for i,entry in ipairs({{home,"Play"},{visuals,"Visuals"},{effects,"FX"},{more,"More"}}) do
-        local btn=text(tab,entry[2],(i-1)*59,226,57,34,12,true)
+for _,tab in ipairs({home,visuals,effects,more,style}) do
+    for i,entry in ipairs({{home,"Play"},{visuals,"Visuals"},{effects,"FX"},{more,"More"},{style,"Style"}}) do
+        local btn=text(tab,entry[2],(i-1)*47,226,45,34,11,true)
         btn.BackgroundTransparency=0
         btn.BackgroundColor3=tab==entry[1] and gold or slate
         btn.TextColor3=tab==entry[1] and ink or white
@@ -408,8 +419,16 @@ local pages={
         {"First person","fpPose"},{"Pose indicator","poseMeter"},{"Share pitch","sharePitch"}}},
     {"Custom FOV","customFov",{{"Camera FOV","screenFov",40,120,1,"°"},{"Keep scope zoom","keepScope"}}},
     {"Hands","hands",{{"Distance","depth",-1,2,.05},{"Horizontal","horiz",-1,1,.05},
-        {"Vertical","vert",-1,1,.05},{"Roll","roll",-45,45,1,"°"},{"Reset in scope","keepHands"}}}
+        {"Vertical","vert",-1,1,.05},{"Roll","roll",-45,45,1,"°"},{"Reset in scope","keepHands"}}},
+    {"DynamicCam","dynamic",{{"Style","camMode",{"Action","Cinema","Float"}},
+        {"Follow lag","camSmooth",0,100,5,"%"},{"Orbit lag","camOrbit",0,100,5,"%"},
+        {"Vertical lag","camLift",0,100,5,"%"},{"Speed zoom","camPull",0,3,.25}}},
+    {"CustomHand","customHand",{{"Gun","skinGun",{"Stock", "Solar Saber", "Karambit", "Tanto", "Stiletto", "Butterfly", "Kunai", "Katana", "Push Dagger", "Kukri", "Cleaver", "Trident", "Twin Axe", "War Hammer", "Scythe", "Star Wand", "Crystal", "Black Hole", "Saturn", "Lantern", "Lollipop", "Bloom", "Arcade", "Volt", "Ice Pop"}},
+        {"Knife","skinKnife",{}},{"Finish","finish",{"Neon","Steel","Matte"}},
+        {"Accent","skinColor","palette"},{"Size","skinScale",.55,1.6,.05,"×"},
+        {"Angle","skinTilt",-60,60,5,"°"},{"Stock in scope","stockScope"}}}
 }
+pages[20][3][2][3]=pages[20][3][1][3]
 local binds={}
 -- Two alternating local JSON snapshots. A partial write leaves the other version usable.
 local function installProfile()
@@ -475,7 +494,8 @@ local function installProfile()
                 binds[k]={x=math.clamp(b.x,0,1),y=math.clamp(b.y,0,1),size=math.clamp(math.floor(b.size+.5),64,176),code=code}
             end
         end
-        if data.tab=="More" then menu=more elseif data.tab=="Visuals" then menu=visuals elseif data.tab=="FX" then menu=effects end
+        if opt.dynamic then opt.third=true end
+        if data.tab=="Style" then menu=style elseif data.tab=="More" then menu=more elseif data.tab=="Visuals" then menu=visuals elseif data.tab=="FX" then menu=effects end
         if type(data.open)=="boolean" then panel.Visible=data.open end
     end
     local best
@@ -493,7 +513,7 @@ local function installProfile()
         dirty=false
         local nextSlot=slot==1 and 2 or 1
         local ok=pcall(function()
-            local payload={schema=1,colorRevision=1,rev=rev+1,options=opt,binds=binds,tab=menu==more and "More" or menu==effects and "FX" or menu==visuals and "Visuals" or "Play",
+            local payload={schema=1,colorRevision=1,rev=rev+1,options=opt,binds=binds,tab=menu==style and "Style" or menu==more and "More" or menu==effects and "FX" or menu==visuals and "Visuals" or "Play",
                 page=current~=menu and title.Text or "",open=editing or panel.Visible,x=buttonX,y=buttonY}
             writefile(prefix..nextSlot..".json",json:JSONEncode(payload))
             local check=readSlot(nextSlot)
@@ -547,13 +567,66 @@ local function cycle(parent,y,key,names)
     on(value.Activated,function() change(1) end)
     change(0)
 end
+fx.pickers={}
+-- A single selected slot drives both the preview and the settings carousel.
+local function handPicker(parent,y,compact)
+    local height=compact and 126 or 146
+    local card=tile(parent,0,y,234,height,ink,.18)
+    gradient(card,rgb(47,34,25),rgb(24,20,19))
+    local slot="skinGun"
+    local viewport=make("ViewportFrame",card,{Size=px(226,height-62),Position=px(4,31),
+        BackgroundTransparency=1,Ambient=rgb(163,158,157),LightColor=rgb(255,241,217),
+        LightDirection=Vector3.new(-.35,-.8,-.6)})
+    local camera=make("Camera",viewport,{FieldOfView=32})
+    viewport.CurrentCamera=camera
+    local stock=text(card,"Original model",4,32,226,height-64,13)
+    stock.TextColor3=muted
+    stock.TextXAlignment=Enum.TextXAlignment.Center
+    local gun=text(card,"Gun",6,4,109,26,12,true)
+    local knife=text(card,"Knife",119,4,109,26,12,true)
+    local label=text(card,"",38,height-32,158,30,13,true)
+    local back=text(card,"‹",1,height-36,38,36,24,true)
+    local nextItem=text(card,"›",195,height-36,38,36,24,true)
+    local names=pages[20][3][1][3]
+    local function update(step)
+        local i=1
+        for j,n in ipairs(names) do if n==opt[slot] then i=j break end end
+        i=(i-1+step)%#names+1
+        opt[slot]=names[i]
+        if step~=0 then saveProfile() end
+        stock.Visible=names[i]=="Stock"
+        label.Text=names[i]
+        label.TextColor3=gold
+        back.TextColor3=gold
+        nextItem.TextColor3=gold
+        for key,b in pairs({skinGun=gun,skinKnife=knife}) do
+            b.BackgroundTransparency=0
+            b.BackgroundColor3=slot==key and gold or slate
+            b.TextColor3=slot==key and ink or muted
+        end
+    end
+    on(gun.Activated,function()slot="skinGun" update(0)end)
+    on(knife.Activated,function()slot="skinKnife" update(0)end)
+    on(back.Activated,function()update(-1)end)
+    on(nextItem.Activated,function()update(1)end)
+    on(label.Activated,function()update(1)end)
+    local picker={viewport=viewport,camera=camera}
+    function picker.read()
+        if label.Text~=opt[slot] then update(0) end
+        return opt[slot]
+    end
+    fx.pickers[parent]=picker
+    update(0)
+    return y+height+5
+end
+handPicker(style,90,true)
 local preview,info,sample
 local fxStatus=text(effects,"",4,186,226,20,11)
 fxStatus.TextColor3=muted
 fxStatus.TextXAlignment=Enum.TextXAlignment.Center
 for i,def in ipairs(pages) do
-    local tab=i<=5 and home or (i<=10 and visuals or i<=14 and effects or more)
-    local row=switch(tab,(i>=15 and i-15 or (i-1)%5)*45,def[1],def[2],true)
+    local tab=i>=19 and style or i<=5 and home or (i<=10 and visuals or i<=14 and effects or more)
+    local row=switch(tab,(i>=19 and i-19 or i>=15 and i-15 or (i-1)%5)*45,def[1],def[2],true)
     local gear=text(row,"⚙",193,3,34,34,20,true)
     gear.BackgroundColor3=ink
     gear.BackgroundTransparency=.35
@@ -561,7 +634,9 @@ for i,def in ipairs(pages) do
     local page=group()
     local y=0
     for _,r in ipairs(def[3]) do
-        if r[3]=="palette" then swatches(page,y,r[1],r[2])
+        if r[2]=="skinGun" then y=handPicker(page,y,false)-45
+        elseif r[2]=="skinKnife" then y=y-45
+        elseif r[3]=="palette" then swatches(page,y,r[1],r[2])
         elseif type(r[3])=="table" and #r[3]>4 then cycle(page,y,r[2],r[3])
         elseif type(r[3])=="table" then options(page,y,r[2],r[3])
         elseif r[3] then slider(page,y,r) y=y+16
@@ -1388,6 +1463,7 @@ local transparency={}
 local eyeFocus,renderFocus
 local shoulder={fade=0}
 local function resetShoulder()
+    shoulder.motion=nil
     shoulder.camera,shoulder.char,shoulder.offset,shoulder.fade=nil,nil,nil,0
 end
 local function undo()
@@ -1428,6 +1504,32 @@ local function safeOffset(cf,offset,params)
     if slide:Dot(cf.LookVector)<stop:Dot(cf.LookVector) then return slide end
     return stop
 end
+-- Filter world travel separately from orbit. Never feed a displaced camera
+-- back into the next sample, or change the player's look direction.
+local function followOffset(cf,wanted,dt)
+    if not opt.dynamic then shoulder.motion=nil return wanted end
+    local m=shoulder.motion
+    local p=cf.Position
+    local target=cf:VectorToWorldSpace(wanted)
+    if not m or (p-m.eye).Magnitude>12 or dt>.18 or dt<=0 or fx.scoped then
+        shoulder.motion={eye=p,follow=p,orbit=target,pull=0}
+        return wanted
+    end
+    local speed=(p-m.eye).Magnitude/dt
+    m.eye=p
+    local k=opt.camSmooth*.01
+    local gain=opt.camMode=="Action" and .6 or opt.camMode=="Float" and 1.35 or 1
+    local t=.016+.14*k*gain
+    m.follow=m.follow:Lerp(p,1-math.exp(-dt/t))
+    m.orbit=m.orbit:Lerp(target,1-math.exp(-dt/(.02+.06*k*gain)))
+    m.pull=m.pull+(math.clamp((speed-5)/24,0,1)*opt.camPull-m.pull)*(1-math.exp(-dt*6))
+    local drag=cf:VectorToObjectSpace(m.follow-p)*(.56*k)
+    local orbit=cf:VectorToObjectSpace(m.orbit-target)*(opt.camOrbit*.01)
+    local side=math.clamp(drag.X+orbit.X,-2.2,2.2)
+    local lift=math.clamp((drag.Y+orbit.Y)*opt.camLift*.01,-1.5,1.5)
+    local back=math.clamp(drag.Z,-.65,.85)+m.pull
+    return wanted+Vector3.new(side,lift,back)
+end
 local function renderCamera(dt)
     local cam,char=workspace.CurrentCamera,me.Character
     local live=active(cam,char)
@@ -1445,8 +1547,10 @@ local function renderCamera(dt)
     local cf=cam.CFrame
     local wanted=Vector3.new(opt.side,.65,opt.zoom)
     if shoulder.camera~=cam or shoulder.char~=char then
+        shoulder.motion=nil
         shoulder.camera,shoulder.char,shoulder.offset=cam,char,wanted
     end
+    wanted=followOffset(cf,wanted,dt or 1/60)
     -- Fast obstruction response, damped extension in camera-local space.
     local step=math.clamp(dt or 1/60,0,.05)
     local proposed=shoulder.offset:Lerp(wanted,1-math.exp(-11*step))
@@ -2269,13 +2373,14 @@ local function installOptics()
     local function updateView()
         if dead then return end
         local cam=workspace.CurrentCamera
-        local live=(opt.customFov or opt.hands or opt.cross or opt.anti) and active(cam,me.Character)
+        local live=(opt.customFov or opt.hands or opt.cross or opt.anti or opt.dynamic or opt.customHand) and active(cam,me.Character)
         local overlay=live and pg:FindFirstChild("GunOverlay")
         if overlay~=hudRef then
             hudRef=overlay
             scope=overlay and overlay:FindFirstChild("Scope",true)
         end
         local scoped=aiming or (scope and scope.Parent and scope.Visible)
+        fx.scoped=scoped==true
         cameraFov(cam,live and opt.customFov and not (opt.keepScope and scoped))
         if live and not opt.third then renderHands(cam,scoped) end
         if not opt.third or not live then showPose(cam,live and me.Character) end
@@ -2441,9 +2546,382 @@ local function installOptics()
             return true
         end
     end
+    -- Original, local geometry. The pivot is the centre of the grip.
+    local function makeItem(name)
+        local model=Instance.new("Model")
+        model.Name="MondayCustomHand"
+        local V,N,A=Vector3.new,CFrame.new,CFrame.Angles
+        local pi=math.pi
+        local hot=palette[opt.skinColor] or orange
+        local dark=rgb(31,34,46)
+        local wrap=rgb(62,65,79)
+        local steel=rgb(155,177,201)
+        local edge=rgb(233,246,255)
+        local goldTrim=hot:Lerp(rgb(255,236,169),.57)
+        local shade=hot:Lerp(dark,.53)
+        local function part(cf,x,y,z,c,shape)
+            local p=Instance.new(shape=="wedge" and "WedgePart" or "Part")
+            if shape=="ball" then p.Shape=Enum.PartType.Ball end
+            if shape=="disc" then p.Shape=Enum.PartType.Cylinder end
+            p.Anchored=true
+            p.CanCollide=false
+            p.CanTouch=false
+            p.CanQuery=false
+            p.CastShadow=false
+            p.Size=V(x,y,z)
+            p.CFrame=cf
+            p.Color=c
+            if (c==hot or c==goldTrim) and opt.finish=="Neon" then
+                p.Material=Enum.Material.Neon
+            elseif opt.finish=="Matte" or c==wrap then
+                p.Material=Enum.Material.SmoothPlastic
+            else
+                p.Material=Enum.Material.Metal
+            end
+            p.Parent=model
+            return p
+        end
+        local function box(x,y,w,h,d,c,r,z)
+            part(N(x,y,z or 0)*A(0,0,r or 0),w,h,d,c)
+        end
+        local function ball(x,y,w,c,z)
+            part(N(x,y,z or 0),w,w,w,c,"ball")
+        end
+        local function disc(x,y,w,d,c,z)
+            part(N(x,y,z or 0)*A(0,pi/2,0),d,w,w,c,"disc")
+        end
+        local function line(x,y,u,v,w,d,c,z)
+            local a,b=u-x,v-y
+            box((x+u)/2,(y+v)/2,w,math.sqrt(a*a+b*b)+.008,d,c,-math.atan2(a,b),z)
+        end
+        -- Right triangle with a vertical cutting edge and a horizontal base.
+        local function tip(x,y,w,h,d,c,rotation)
+            local sy=h<0 and -1 or 1
+            local sx=w<0 and -1 or 1
+            local cf=N(x,y,0)*A(0,0,rotation or 0)*N(w/2,h/2,0)
+            part(cf*CFrame.fromMatrix(V(0,0,0),V(0,0,sx*sy),V(0,sy,0)),d,math.abs(h),math.abs(w),c,"wedge")
+        end
+        local function point(x,y,w,h,c)
+            tip(x,y,w/2,h,.105,c)
+            tip(x,y,-w/2,h,.105,edge)
+        end
+        local function ring(x,y,r,w,c,n,tilt)
+            for j=1,n do
+                local a=(j-.5)*2*pi/n
+                local at=N(x,y,0)*A(tilt or 0,0,0)*A(0,0,a)*N(r,0,0)
+                part(at,w,2*(r+w*.3)*math.tan(pi/n),w,c)
+            end
+        end
+        local function grip(length)
+            box(0,0,.235,length,.225,dark)
+            for i=-2,2 do box(0,i*.166,.25,.09,.24,wrap,.22) end
+            for _,s in ipairs({-1,1}) do box(0,s*length*.46,.27,.068,.26,hot) end
+        end
+        local function guard(width)
+            box(0,.53,width,.105,.28,shade)
+            box(0,.59,width*.87,.045,.29,goldTrim)
+            disc(0,.52,.21,.315,dark)
+            disc(0,.52,.113,.335,hot)
+        end
+        local function blade(x,y,w,h,core)
+            box(x,y+h/2,w,h,.115,core or steel)
+            box(x-w*.43,y+h/2,w*.14,h,.126,edge)
+            box(x+w*.24,y+h*.46,.034,h*.85,.132,hot)
+        end
+        local function curved(nodes)
+            for i=2,#nodes do
+                local a,b=nodes[i-1],nodes[i]
+                if i>2 then
+                    disc(a[1],a[2],a[3],.148,steel)
+                    disc(a[1],a[2],a[3]*.67,.162,shade)
+                end
+                line(a[1],a[2],b[1],b[2],a[3],.15,steel)
+                line(a[1],a[2],b[1],b[2],a[3]*.67,.164,shade)
+                line(a[1],a[2],b[1],b[2],.035,.17,hot)
+            end
+        end
+        if name=="Butterfly" then
+            for _,s in ipairs({-1,1}) do
+                box(.11*s,-.04,.184,1.22,.18,dark)
+                box(.166*s,-.05,.032,1.07,.192,hot)
+                for i=-2,2 do disc(.088*s,i*.194,.08,.197,steel) end
+                disc(.11*s,.53,.154,.215,goldTrim)
+            end
+            blade(0,.57,.32,.87)
+            tip(-.16,1.44,.32,.55,.115,steel)
+            line(-.16,1.44,-.16,1.98,.036,.125,edge)
+        elseif name=="Karambit" or name=="Kukri" or name=="Scythe" then
+            local long=name=="Scythe"
+            grip(long and 2.7 or 1.05)
+            if name=="Karambit" then
+                ring(0,-.67,.177,.068,hot,12)
+                curved({{0,.46,.31},{.03,.76,.31},{-.09,1.04,.26},{-.32,1.26,.19},{-.61,1.37,.10},{-.86,1.36}})
+                tip(-.84,1.4,-.29,-.09,.115,edge,.27)
+                for j=1,3 do box(-.124,(j-2)*.2,.12,.058,.245,hot,.2) end
+            elseif long then
+                curved({{.24,1.29,.32},{-.28,1.39,.32},{-.78,1.29,.23},{-1.15,1.04,.14},{-1.45,.68}})
+                tip(-1.4,.7,-.14,-.4,.11,edge,-.12)
+                disc(0,1.34,.36,.24,dark)
+                disc(0,1.34,.22,.25,hot)
+            else
+                guard(.55)
+                curved({{0,.58,.25},{.13,.97,.32},{.08,1.29,.41},{-.18,1.68,.38},{-.38,1.97}})
+                tip(-.27,1.88,-.29,.47,.131,edge,.12)
+            end
+        elseif name=="Kunai" or name=="Crystal" then
+            grip(1)
+            local w=name=="Kunai" and .37 or .53
+            if name=="Kunai" then ring(0,-.61,.15,.055,hot,12) end
+            for _,s in ipairs({-1,1}) do
+                local col=s==1 and shade or steel
+                tip(0,.95,w*s,-.51,.15,col)
+                tip(0,.95,w*s,1.32,.15,col)
+                line(w*s,.95,0,2.27,.04,.17,s==1 and hot or edge)
+            end
+            box(0,1.22,.063,1.07,.165,hot)
+            box(0,.95,.21,.21,.2,goldTrim,pi/4)
+            if name=="Crystal" then ring(0,1.08,.71,.047,hot,16,1.2) end
+        elseif name=="Tanto" or name=="Katana" then
+            local long=name=="Katana"
+            grip(1.1)
+            guard(long and .69 or .5)
+            local w=long and .215 or .36
+            local h=long and 2.27 or 1.04
+            blade(0,.59,w,h)
+            tip(w/2,h+.59,-w,.36,.12,steel)
+            line(-w/2,h+.59,w/2,h+.95,.046,.13,edge)
+            if long then
+                for j=-2,2 do box(0,j*.161,.092,.092,.25,hot,pi/4) end
+            end
+        elseif name=="Stiletto" or name=="Solar Saber" or name=="Push Dagger" then
+            local small=name=="Push Dagger"
+            if small then
+                box(0,0,1.01,.22,.24,dark)
+                for _,s in ipairs({-1,1}) do disc(.409*s,0,.115,.265,hot) end
+                box(0,0,.13,.93,.15,wrap,pi/2)
+                box(0,.28,.2,.48,.17,shade)
+                guard(.75)
+            else grip(1.08) guard(name=="Solar Saber" and .9 or .56) end
+            local h=small and .45 or name=="Stiletto" and 1.1 or 1.67
+            local w=small and .61 or name=="Stiletto" and .21 or .32
+            blade(0,.6,w,h,name=="Solar Saber" and shade or steel)
+            point(0,.6+h,w,.52,hot)
+            if name=="Solar Saber" then
+                for _,s in ipairs({-1,1}) do
+                    line(.17*s,.54,.49*s,.86,.087,.156,hot)
+                    box(s*.17,1.44,.05,1.69,.144,hot)
+                end
+                box(0,1.47,.046,1.54,.16,goldTrim)
+            end
+        elseif name=="Cleaver" then
+            grip(1.1)
+            box(-.19,1.24,.77,1.37,.135,steel)
+            box(-.56,1.24,.084,1.37,.145,edge)
+            box(.13,1.24,.1,1.37,.15,dark)
+            disc(-.35,1.72,.175,.15,dark)
+            disc(-.35,1.72,.101,.16,hot)
+            for j=1,3 do box(-.12,.72+j*.15,.28,.053,.16,shade,.33) end
+        elseif name=="Trident" then
+            grip(2.5)
+            for i=-1,1 do
+                local h=i==0 and .84 or .55
+                box(i*.43,1.19+h*.5,.119,h,.14,steel)
+                point(i*.43,1.19+h,.31,.43,hot)
+            end
+            box(0,1.2,1,.156,.17,shade)
+            box(0,1.21,.27,.27,.2,hot,pi/4)
+        elseif name=="Twin Axe" or name=="War Hammer" then
+            grip(2)
+            local axe=name=="Twin Axe"
+            box(0,1.02,axe and 1.05 or 1.38,.53,.48,dark)
+            for _,s in ipairs({-1,1}) do
+                if axe then
+                    box(.55*s,1.02,.33,.64,.19,steel)
+                    for _,k in ipairs({-1,1}) do tip(.715*s,1.02+k*.32,-.33*s,.29*k,.19,steel) end
+                    box(.71*s,1.02,.063,1.19,.2,hot)
+                else
+                    box(.65*s,1.02,.12,.61,.54,hot)
+                    box(.8*s,1.02,.2,.7,.61,steel)
+                    box(.34*s,1.02,.082,.54,.5,wrap)
+                end
+            end
+            box(0,1.02,.297,.297,.51,hot,pi/4)
+            box(0,1.02,.16,.16,.53,edge,pi/4)
+        elseif name=="Black Hole" or name=="Saturn" then
+            grip(1.36)
+            local void=name=="Black Hole"
+            box(0,.74,.16,.27,.16,goldTrim)
+            ball(0,1.25,.91,void and dark or shade)
+            ring(0,1.25,.74,.081,hot,18,1.15)
+            if void then ring(0,1.25,.5,.06,goldTrim,16)
+            else
+                ball(.71,1.72,.21,goldTrim)
+                ring(0,1.25,.89,.04,edge,18,1.15)
+            end
+        elseif name=="Star Wand" or name=="Bloom" then
+            grip(1.68)
+            local star=name=="Star Wand"
+            local n=star and 5 or 8
+            for i=1,n do
+                local a=2*pi*i/n
+                local x,y=-math.sin(a),math.cos(a)
+                if star then
+                    tip(.18*x,1.28+.18*y,.235,.55,.17,hot,a)
+                    tip(.18*x,1.28+.18*y,-.235,.55,.17,goldTrim,a)
+                else ball(x*.365,1.28+y*.365,.335,i%2==0 and hot or goldTrim) end
+            end
+            disc(0,1.28,star and .51 or .53,.23,star and goldTrim or shade)
+            disc(0,1.28,.265,.245,star and edge or goldTrim)
+        elseif name=="Lantern" then
+            grip(1.28)
+            box(0,1.19,.58,.83,.58,hot)
+            for _,s in ipairs({-1,1}) do
+                box(0,1.19+s*.44,.8,.105,.8,dark)
+                for _,k in ipairs({-1,1}) do box(.32*s,1.19,.075,.85,.075,wrap,0,.32*k) end
+            end
+            box(0,1.74,.53,.14,.53,shade)
+            ring(0,1.91,.16,.054,goldTrim,12)
+        elseif name=="Lollipop" then
+            box(0,.1,.14,1.66,.14,edge)
+            disc(0,1.33,1.16,.23,hot)
+            for i=1,28 do
+                local a,b=i*.42,(i-1)*.42
+                local x,y=i*.018,(i-1)*.018
+                line(math.sin(a)*x,1.33+math.cos(a)*x,math.sin(b)*y,1.33+math.cos(b)*y,.072,.25,edge)
+            end
+        elseif name=="Arcade" then
+            grip(.95)
+            box(0,.97,1.08,1.68,.34,wrap)
+            box(0,1.21,.92,.81,.361,dark)
+            box(0,1.21,.77,.64,.38,shade)
+            for _,s in ipairs({-1,1}) do
+                box(s*.156,1.3,.08,.13,.39,hot)
+                disc(.24+s*.107,.49+s*.066,.136,.4,hot)
+            end
+            box(0,1.1,.25,.06,.4,hot)
+            box(-.24,.48,.31,.1,.39,dark)
+            box(-.24,.48,.1,.31,.4,dark)
+        elseif name=="Volt" then
+            grip(1.03)
+            tip(.24,1.27,-.65,1.23,.17,hot)
+            tip(-.04,1.27,.46,-.86,.17,goldTrim)
+            line(-.41,1.27,.42,1.27,.062,.185,edge)
+        elseif name=="Ice Pop" then
+            box(0,.27,.24,1.61,.155,rgb(220,161,96))
+            box(0,1.29,.88,1.31,.429,hot)
+            for i=-1,1 do
+                ball(.23*i,1.94,.437,hot)
+                box(.23*i,1.42,.092,.86,.441,shade)
+            end
+            box(0,.79,.89,.14,.44,edge)
+        else model:Destroy() return end
+        model.WorldPivot=N()
+        return model
+    end
+    do
+        local display,held={},{}
+        local function clear(cache)
+            if cache.model then cache.model:Destroy() end
+            cache.model,cache.scale,cache.parent,cache.fade=nil,nil,nil,nil
+        end
+        local function get(cache,name,parent)
+            if cache.model and (cache.name~=name or cache.tint~=opt.skinColor or cache.finish~=opt.finish
+                or cache.parent~=parent or cache.model.Parent~=parent) then clear(cache) end
+            if not cache.model and name~="Stock" then
+                cache.model=makeItem(name)
+                if cache.model then
+                    cache.name,cache.tint,cache.finish,cache.parent=name,opt.skinColor,opt.finish,parent
+                    cache.model.Parent=parent
+                    return cache.model,true
+                end
+            end
+            return cache.model,false
+        end
+        local function previewItem()
+            local picker=panel.Visible and fx.pickers[current]
+            if not picker then clear(display) return end
+            local item,fresh=get(display,picker.read(),picker.viewport)
+            if not item then return end
+            if fresh then
+                local bounds,size=item:GetBoundingBox()
+                display.center=CFrame.new(bounds.Position):Inverse()
+                local span=math.max(size.Y*.56,math.sqrt(size.X^2+size.Z^2),.5)
+                picker.camera.CFrame=CFrame.new(0,0,span*2.32+size.Z*.5)
+            end
+            item:PivotTo(CFrame.Angles(0,0,-1.48)*CFrame.Angles(0,.67*math.sin(os.clock()*1.6),0)*display.center)
+        end
+        local function place(char)
+            local cam=workspace.CurrentCamera
+            if not opt.customHand or not active(cam,char) or (opt.stockScope and fx.scoped) then return end
+            local third=opt.third
+            if third and (savedCam~=cam or shoulder.fade>=1) then return end
+            local tool=char:FindFirstChildOfClass("Tool")
+            local rig=third and char or workspace:FindFirstChild(cfg.view)
+            local arm=rig and rig:FindFirstChild("Right Arm")
+            if not tool or not arm or not arm:IsA("BasePart") or arm.Transparency>=1 then return end
+            local knife=tool:HasTag("Knife")
+            if not knife and anim then
+                local _,kind=anim.HoldFor(char)
+                knife=kind=="Knife"
+            end
+            local name=knife and opt.skinKnife or opt.skinGun
+            if name=="Stock" then return end
+            local scale=third and 1 or rig:GetScale()
+            if scale~=scale or scale<.02 or scale>5 then return end
+            local basis=cam.CFrame
+            if third then
+                local torso=char:FindFirstChild("Torso")
+                if not torso then return end
+                basis=torso.CFrame
+            end
+            local wrist=arm.CFrame
+            local palm=wrist.Position-wrist.UpVector*(arm.Size.Y*(third and .418 or .455))
+            local axis=-wrist.UpVector*.78+basis.UpVector*.57
+            local normal=basis.RightVector:Cross(axis)
+            if normal.Magnitude<.02 then normal=basis.LookVector:Cross(axis) end
+            local up=axis.Unit
+            local pivot=CFrame.fromMatrix(palm,up:Cross(normal.Unit),up,normal.Unit)
+                *CFrame.Angles(0,math.rad(-18),math.rad(opt.skinTilt))
+            local item=get(held,name,cam)
+            if not item then return end
+            local size=scale*opt.skinScale
+            if not held.scale or math.abs(held.scale-size)>.0001 then
+                item:ScaleTo(size)
+                held.scale=size
+            end
+            item:PivotTo(pivot)
+            local fade=third and shoulder.fade or 0
+            if fade~=held.fade then
+                for _,p in ipairs(item:GetChildren()) do p.LocalTransparencyModifier=fade end
+                held.fade=fade
+            end
+            -- The original tool remains equipped, including all of its joints.
+            show(tool,1)
+            return true
+        end
+        local warned=false
+        function fx.handFrame(char)
+            if dead then return end
+            if fx.pickers and (display.model or (panel.Visible and fx.pickers[current])) then
+                local ok,err=pcall(previewItem)
+                if not ok then
+                    clear(display)
+                    if not warned then warn("Monday preview",err) warned=true end
+                end
+            end
+            if opt.customHand then
+                local ok,shown=pcall(place,char)
+                if ok and shown then return true end
+                if not ok and not warned then warn("Monday CustomHand",shown) warned=true end
+            end
+            if held.model then clear(held) end
+        end
+        function fx.clearHand() clear(held) clear(display) end
+    end
     local gunOwner,gunGrip,gunTilted
     local function drawCharacter()
         local char=me.Character
+        local custom=fx.handFrame and fx.handFrame(char)
         if dead or not opt.third or not char or not savedCam or savedCam~=workspace.CurrentCamera then
             clearGun()
             if opt.third and monitor then monitor.Visible=false end
@@ -2460,7 +2938,7 @@ local function installOptics()
             not (opt.pauseShot and char:GetAttribute("IsFiring"))
         local grip=torso:FindFirstChild("ToolGrip")
         -- Read the displayed torso; never compute a second body from camera yaw.
-        if shoulder.fade>=1 or not grip or grip.Part0==torso then
+        if custom or shoulder.fade>=1 or not grip or grip.Part0==torso then
             clearGun()
         else
             local weapon=gunTilted==enabled and gunOwner==char and gunGrip==grip.Part1 and gunPose
@@ -2596,8 +3074,10 @@ local function installOptics()
         stopSharing()
         undo()
         resetShoulder()
+        if fx.clearHand then fx.clearHand() end
         clearGun()
         release()
+        fx.scoped=false
         aiming,scope,hudRef=false,nil,nil
     end
     on(me.CharacterRemoving,reset)

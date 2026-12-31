@@ -1,4 +1,4 @@
--- Monday HvH 2.7 | client Luau
+-- Monday HvH 2.8 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -38,7 +38,9 @@ local opt={aim=false,ring=true,radius=70,part="Head",chance=100,bots=true,
     anti=false,yawMode="HvH",yawOffset=0,pitchMode="Down",swing=48,tempo=3,pauseShot=true,poseMeter=true,sharePitch=true,fpPose=true,bodyLean=16,
     customFov=false,screenFov=90,keepScope=true,
     fakeLag=false,lagMode="Pulse",lagMs=120,lagRun=320,lagAfter=180,lagBox=true,
-    lagSize=1,lagLine=3,lagFill=10,lagAge=true,lagColor="Orange",
+    lagSize=1,lagLine=3,lagFill=10,lagColor="Orange",
+    tracers=false,traceStyle="Neon",traceColor="Orange",traceRainbow=false,
+    traceWidth=7,traceLife=.55,traceAlpha=90,traceSpark=true,
     dynamic=false,camMode="Cinema",camSmooth=65,camOrbit=40,camLift=65,camPull=1.25,
     customHand=false,skinGun="Solar Saber",skinKnife="Karambit",skinColor="Orange",
     finish="Neon",skinScale=1,skinTilt=0,stockScope=true,
@@ -250,7 +252,7 @@ local function view(page,name,height)
     current=page
     title.Text=name
     close.Text=page==menu and "×" or "‹"
-    panel.Size=px(258,height)
+    panel.Size=px(258,page==effects and 367 or height)
     layout()
     page.Position=px(12,54)
     page.Visible=true
@@ -342,7 +344,7 @@ local function options(parent,y,key,names)
 end
 for _,tab in ipairs({home,visuals,effects,more,style}) do
     for i,entry in ipairs({{home,"Play"},{visuals,"Visuals"},{effects,"FX"},{more,"More"},{style,"Style"}}) do
-        local btn=text(tab,entry[2],(i-1)*47,226,45,34,11,true)
+        local btn=text(tab,entry[2],(i-1)*47,tab==effects and 271 or 226,45,34,11,true)
         btn.BackgroundTransparency=0
         btn.BackgroundColor3=tab==entry[1] and gold or slate
         btn.TextColor3=tab==entry[1] and ink or white
@@ -433,7 +435,12 @@ local pages={
         {"Delay","lagMs",0,1000,10," ms"},{"Pulse run","lagRun",100,1000,10," ms"},
         {"After shot","lagAfter",0,600,10," ms"},{"Old position box","lagBox"},
         {"Color","lagColor","palette"},{"Box size","lagSize",.65,1.5,.05,"×"},
-        {"Outline","lagLine",1,8,1},{"Fill","lagFill",0,65,5,"%"},{"Show age","lagAge"}}}
+        {"Outline","lagLine",1,8,1},{"Fill","lagFill",0,65,5,"%"}}},
+    {"Tracers","tracers",{
+        {"Style","traceStyle",{"Neon","Comet","Rail","Lightning","Helix","Dashes","Pulse","Classic"}},
+        {"Color","traceColor","palette"},{"Rainbow","traceRainbow"},
+        {"Width","traceWidth",2,22,1},{"Lifetime","traceLife",.15,1.8,.05," s"},
+        {"Opacity","traceAlpha",10,100,5,"%"},{"Impact flash","traceSpark"}}}
 }
 pages[20][3][2][3]=pages[20][3][1][3]
 local binds={}
@@ -631,8 +638,9 @@ local preview,info,sample
 local fxStatus
 for i,def in ipairs(pages) do
     local isLag=def[2]=="fakeLag"
-    local tab=isLag and effects or i>=19 and style or i<=5 and home or (i<=10 and visuals or i<=14 and effects or more)
-    local row=switch(tab,(isLag and 4 or i>=19 and i-19 or i>=15 and i-15 or (i-1)%5)*45,def[1],def[2],true)
+    local isTrace=def[2]=="tracers"
+    local tab=(isLag or isTrace) and effects or i>=19 and style or i<=5 and home or (i<=10 and visuals or i<=14 and effects or more)
+    local row=switch(tab,(isTrace and 5 or isLag and 4 or i>=19 and i-19 or i>=15 and i-15 or (i-1)%5)*45,def[1],def[2],true)
     local gear=text(row,"⚙",193,3,34,34,20,true)
     gear.BackgroundColor3=ink
     gear.BackgroundTransparency=.35
@@ -672,7 +680,7 @@ for i,def in ipairs(pages) do
         y=y+24
     end
     if tab==effects and not isLag then
-        local test=text(page,(def[2]=="lines" or def[2]=="trails") and "Preview  •  4 s" or "Preview",0,y,234,38,14,true)
+        local test=text(page,(isTrace or def[2]=="lines" or def[2]=="trails") and "Preview  •  4 s" or "Preview",0,y,234,38,14,true)
         test.BackgroundTransparency=0
         test.BackgroundColor3=gold
         test.TextColor3=ink
@@ -1527,11 +1535,13 @@ local function bindCharacter(char)
         if dead or char~=me.Character then return end
         if opt.fakeLag then shotBreak() end
         if not char:GetAttribute("IsFiring") then pending=nil return end
-        if not (opt.aim or opt.box) then return end
+        if not (opt.aim or opt.box or opt.tracers) then return end
         local cam=workspace.CurrentCamera
         if not active(cam,char) then return end
         local tool=char:FindFirstChildOfClass("Tool")
         if not tool or not tool:FindFirstChild("Muz") then return end
+        if opt.tracers and fx.traceShot then fx.traceShot(tool) end
+        if not (opt.aim or opt.box) then return end
         local allow=opt.aim and math.random(100)<=opt.chance
         local part=choose(cam,char,allow)
         if part then
@@ -1712,7 +1722,7 @@ do
             cache[key]=nil
         end
     end
-    local function drawMarker(cache,key,cam,cf,size,color,thickness,fill,label)
+    local function drawMarker(cache,key,cam,cf,size,color,thickness,fill)
         local mark=cache[key]
         if mark and mark.part.Parent~=cam then
             removeMarker(cache,key)
@@ -1722,28 +1732,15 @@ do
             local p=make("Part",cam,{Name="MondayHistory",Transparency=1,Anchored=true,
                 CastShadow=false,CanCollide=false,CanQuery=false,CanTouch=false,Size=size,CFrame=cf})
             local border=make("SelectionBox",p,{Adornee=p,Transparency=0})
-            local tag=make("BillboardGui",p,{Adornee=p,Size=px(116,20),AlwaysOnTop=false,
-                LightInfluence=0,StudsOffsetWorldSpace=Vector3.new(0,size.Y/2+.43,0)})
-            local caption=text(tag,"",0,0,116,20,12)
-            caption.TextXAlignment=Enum.TextXAlignment.Center
-            caption.TextStrokeTransparency=.14
-            mark={part=p,border=border,tag=tag,caption=caption}
+            mark={part=p,border=border}
             cache[key]=mark
         end
-        if mark.part.Size~=size then
-            mark.part.Size=size
-            mark.tag.StudsOffsetWorldSpace=Vector3.new(0,size.Y/2+.43,0)
-        end
+        if mark.part.Size~=size then mark.part.Size=size end
         mark.part.CFrame=cf
         mark.border.Color3=color
         mark.border.SurfaceColor3=color
         mark.border.LineThickness=thickness
         mark.border.SurfaceTransparency=1-fill/100
-        mark.tag.Enabled=label~=nil
-        if label then
-            mark.caption.Text=label
-            mark.caption.TextColor3=color
-        end
     end
     local history,markers={},{}
     function fx.stopOldBox()
@@ -1758,7 +1755,7 @@ do
         local root=char:FindFirstChild("HumanoidRootPart")
         local now=os.clock()
         if not root or root.Anchored or not record(history,root,now) then fx.stopOldBox() return end
-        local past,at=readAt(history,now-opt.lagMs*.001)
+        local past=readAt(history,now-opt.lagMs*.001)
         if not past then removeMarker(markers,"past") return end
         -- Use body dimensions only; held models, trails and accessories do not change bounds.
         local torso=char:FindFirstChild("Torso") or root
@@ -1768,9 +1765,8 @@ do
         local above=head and head.Size.Y or torso.Size.Y*.5
         local width=torso.Size.X*1.55
         local size=Vector3.new(width,torso.Size.Y+above+below,math.max(torso.Size.Z*1.55,width*.5))*opt.lagSize
-        local label=opt.lagAge and ("−"..math.floor((now-at)*1000+.5).." ms") or nil
         drawMarker(markers,"past",cam,past*CFrame.new(0,(above-below)*.5,0),size,
-            palette[opt.lagColor] or orange,opt.lagLine*.01,opt.lagFill,label)
+            palette[opt.lagColor] or orange,opt.lagLine*.01,opt.lagFill)
     end
     on(me.CharacterRemoving,fx.stopOldBox)
 end
@@ -2329,7 +2325,7 @@ do
         local cam=workspace.CurrentCamera
         if not cam or dead then return end
         previewKey=key
-        previewEnd=os.clock()+((key=="lines" or key=="trails") and 4 or key=="jumpFX" and opt.jumpTime or opt.fxTime)+.12
+        previewEnd=os.clock()+((key=="lines" or key=="trails" or key=="tracers") and 4 or key=="jumpFX" and opt.jumpTime or opt.fxTime)+.12
         panel.Visible=false
         if key=="killFX" then fx.kill(true)
         elseif key=="jumpFX" then
@@ -2345,6 +2341,7 @@ do
         end
         fx.screenStep(now)
         local cam=workspace.CurrentCamera
+        if fx.traceStep then fx.traceStep(cam,now,previewKey=="tracers") end
         updateRings(cam,now)
         trailStep(cam,now,previewKey=="trails")
         if not cam or not (opt.lines or previewKey=="lines") then resetLines() return end
@@ -2358,6 +2355,7 @@ do
     end
     on(run.RenderStepped,step)
     function fx.cleanup()
+        if fx.stopTracers then fx.stopTracers() end
         resetTrails()
         if jumpConn then jumpConn:Disconnect() end
         fx.clearScreen()
@@ -2367,6 +2365,276 @@ do
 end
 
 local token=cfg.step..tostring(os.clock())
+-- Shot cosmetics consume the local visual renderer's origin and impact only.
+do
+    local V=Vector3.new
+    local trails={}
+    local budget=0
+    local pendingSound,signal,previewAt,previewStart
+    local renderer,oldCast,oldDelete,cast,finish
+    local lastCast=-math.huge
+    local function drop(i)
+        local t=table.remove(trails,i)
+        budget=budget-#t.rays
+        t.anchor:Destroy()
+    end
+    local function clear()
+        for i=#trails,1,-1 do drop(i) end
+        pendingSound,signal,previewAt,previewStart=nil,nil,nil,nil
+        lastCast=-math.huge
+    end
+    local function valid(p)
+        return typeof(p)=="Vector3" and p.Magnitude<1e7
+    end
+    local function colorAt(c)
+        if opt.traceRainbow then return Color3.fromHSV((os.clock()*.32)%1,.79,1) end
+        return palette[c] or orange
+    end
+    local function geometry(t)
+        local delta=t.goal-t.start
+        local d=delta.Magnitude
+        if d<.06 then return end
+        local line=CFrame.lookAt(t.start,t.goal)
+        local right,up=line.RightVector,line.UpVector
+        local radius=math.min(d*.019,t.width*2.7)
+        for _,node in ipairs(t.nodes) do
+            node.a.Position=delta*node.u+(right*node.x+up*node.y)*radius
+        end
+        if t.flash then t.flash.CFrame=CFrame.new(t.goal) end
+        t.delta=delta
+    end
+    local function emit(cam,origin,goal,id,hit,test)
+        if not valid(origin) or not valid(goal) or (goal-origin).Magnitude<.06 then return end
+        local kind=opt.traceStyle
+        local tint=colorAt(opt.traceColor)
+        local core=tint:Lerp(white,.78)
+        local width=opt.traceWidth*.01
+        local anchor=make("Part",cam,{Name="MondayTracer",Size=V(.1,.1,.1),CFrame=CFrame.new(origin),
+            Transparency=1,Anchored=true,CanCollide=false,CanQuery=false,CanTouch=false,CastShadow=false})
+        local t={anchor=anchor,cam=cam,start=origin,goal=goal,id=id,born=os.clock(),life=opt.traceLife,
+            nodes={},rays={},width=width,alpha=opt.traceAlpha*.01,test=test,style=kind}
+        local function node(u,x,y)
+            local a=make("Attachment",anchor,{Position=V(0,0,0)})
+            table.insert(t.nodes,{a=a,u=u,x=x or 0,y=y or 0})
+            return a
+        end
+        local function ray(a,b,w0,w1,c,opacity,last)
+            local beam=make("Beam",anchor,{Attachment0=a,Attachment1=b,FaceCamera=true,LightEmission=1,
+                LightInfluence=0,Width0=width*w0,Width1=width*w1,Segments=1,
+                Color=last and ColorSequence.new(c,last) or ColorSequence.new(c),
+                Transparency=NumberSequence.new(1-opacity*t.alpha)})
+            table.insert(t.rays,{object=beam,x=width*w0,y=width*w1,opacity=opacity})
+        end
+        local a,b=node(0),node(1)
+        if kind=="Neon" then
+            ray(a,b,3.8,2.5,tint,.22)
+            ray(a,b,1.6,1,tint,.92)
+            ray(a,b,.58,.28,white,1)
+        elseif kind=="Comet" or kind=="Pulse" then
+            ray(a,b,.34,.34,tint,.38)
+            t.tail,t.tip=node(0),node(.04)
+            ray(t.tail,t.tip,.04,3.8,tint,.34,core)
+            ray(t.tail,t.tip,.04,1.6,tint,1,white)
+        elseif kind=="Rail" then
+            for _,s in ipairs({-1,1}) do
+                ray(node(0,s*.46),node(1,s*.46),.62,.62,tint,1,core)
+            end
+            ray(a,b,.25,.25,white,.85)
+        elseif kind=="Dashes" then
+            for i=0,8 do ray(node(i/9),node((i+.67)/9),1.28,.78,tint,1,core) end
+        elseif kind=="Lightning" or kind=="Helix" then
+            local prev=a
+            local n=kind=="Helix" and 16 or 9
+            ray(a,b,.38,.38,tint,.58)
+            for i=1,n do
+                local u=i/n
+                local x,y
+                if kind=="Helix" then
+                    local theta=u*math.pi*5
+                    x,y=math.cos(theta),math.sin(theta)
+                else
+                    x,y=math.sin(i*73+t.born*33)*1.7,math.cos(i*21+t.born*27)*1.7
+                end
+                local nextNode=i==n and b or node(u,x,y)
+                ray(prev,nextNode,.9,.88,i%2==0 and core or tint,1)
+                prev=nextNode
+            end
+        else
+            ray(a,b,1.32,.18,core,1,tint)
+        end
+        if opt.traceSpark then
+            t.flash=make("Part",anchor,{Name="Impact",Shape=Enum.PartType.Ball,Material=Enum.Material.Neon,
+                Size=V(.1,.1,.1),CFrame=CFrame.new(goal),Color=core,Anchored=true,CanCollide=false,
+                CanTouch=false,CanQuery=false,CastShadow=false,Transparency=1})
+            if hit then t.hitAt=t.born end
+        end
+        geometry(t)
+        while #trails>0 and (#trails>=20 or budget+#t.rays>120) do drop(1) end
+        budget=budget+#t.rays
+        table.insert(trails,t)
+    end
+    local function update(t,age,now)
+        local fade=(1-age*age)^2
+        if t.tip then
+            local u=t.style=="Pulse" and (age*2)%1 or math.min(1,age*2.9+.05)
+            local tail=t.style=="Pulse" and math.max(0,u-.16) or math.max(0,age*1.4-.4)
+            t.tail.Position=t.delta*tail
+            t.tip.Position=t.delta*u
+        end
+        for _,r in ipairs(t.rays) do
+            r.object.Width0=math.max(.001,r.x*(1-age*.67))
+            r.object.Width1=math.max(.001,r.y*(1-age*.67))
+            r.object.Transparency=NumberSequence.new(1-r.opacity*t.alpha*fade)
+        end
+        if t.flash and t.hitAt then
+            local f=math.clamp((now-t.hitAt)/.17,0,1)
+            local s=t.width*(1.7+f*4)
+            t.flash.Size=V(s,s,s)
+            t.flash.Transparency=1-t.alpha*(1-f)^2
+        end
+    end
+    local function launch(cam,origin,endpoint,id,eye)
+        eye=eye or cam.CFrame.Position
+        local dir=endpoint-eye
+        if dir.Magnitude<.06 then return end
+        local params=filter(me.Character)
+        local ignore={}
+        for _,v in ipairs(params.FilterDescendantsInstances) do table.insert(ignore,v) end
+        for _,name in ipairs({"bulletStorage","HitEffect"}) do
+            local f=workspace:FindFirstChild(name)
+            if f then table.insert(ignore,f) end
+        end
+        params.FilterDescendantsInstances=ignore
+        local result=workspace:Raycast(eye,dir,params)
+        local from=fx.visualMuzzle and fx.visualMuzzle() or origin
+        if not valid(from) then from=origin end
+        if (from-eye).Magnitude<.1 then from=cam.CFrame:PointToWorldSpace(V(.28,-.22,-.7)) end
+        emit(cam,from,result and result.Position or endpoint,id,result~=nil,false)
+    end
+    local function observeCast(data)
+        local cam=workspace.CurrentCamera
+        if not me.Character or data.Owner~=me.Character or not active(cam,me.Character) then return end
+        if not valid(data.Origin) or not valid(data.Endpoint) then return end
+        launch(cam,data.Origin,data.Endpoint,data.Index)
+        lastCast=os.clock()
+        pendingSound,signal=nil,nil
+    end
+    local function impact(data)
+        if not data.Index or not data.CFrame or not valid(data.CFrame.Position) then return end
+        local point=data.CFrame.Position
+        local closest,best=nil,-math.huge
+        -- Pellets from one shot may have the same index, so match by direction.
+        for _,t in ipairs(trails) do
+            if t.id==data.Index and not t.done and (point-t.start).Magnitude>.06 then
+                local score=t.delta.Unit:Dot((point-t.start).Unit)
+                if score>best then closest,best=t,score end
+            end
+        end
+        if closest then
+            closest.done,closest.goal,closest.hitAt=true,point,os.clock()
+            geometry(closest)
+        end
+    end
+    local function detach()
+        if not renderer then return end
+        if renderer.Cast==cast then renderer.Cast=oldCast end
+        if renderer.Delete==finish then renderer.Delete=oldDelete end
+        renderer=nil
+    end
+    local function attach(lib)
+        if dead or not opt.tracers or renderer or type(lib)~="table" or table.isfrozen(lib)
+            or type(lib.Cast)~="function" or type(lib.Delete)~="function" then return end
+        local originalCast,originalDelete=lib.Cast,lib.Delete
+        local function wrapper(self,data,...)
+            if not dead and opt.tracers and renderer==lib and cast==wrapper then pcall(observeCast,data) end
+            return originalCast(self,data,...)
+        end
+        local function ending(self,data,...)
+            if not dead and opt.tracers and renderer==lib and finish==ending then pcall(impact,data) end
+            return originalDelete(self,data,...)
+        end
+        renderer,oldCast,oldDelete,cast,finish=lib,originalCast,originalDelete,wrapper,ending
+        lib.Cast,lib.Delete=wrapper,ending
+    end
+    -- A standalone module cache may never see Cast. Use the local weapon's
+    -- per-shot sound in that case. An IsFiring edge covers muted weapons.
+    local function cue(tool,sound)
+        local cam=workspace.CurrentCamera
+        if dead or not opt.tracers or not tool or tool.Parent~=me.Character or not active(cam,me.Character) then return end
+        local muz=tool:FindFirstChild("Muz")
+        if not muz or not muz:IsA("BasePart") then return end
+        local loc=muz:FindFirstChild("LOC")
+        local from=loc and loc:IsA("Attachment") and loc.WorldPosition or muz.Position
+        local now=os.clock()
+        if now-lastCast<.015 then return end
+        local q={tool=tool,cam=cam,at=now,from=from,eye=cam.CFrame.Position,goal=cam.CFrame.Position+cam.CFrame.LookVector*800}
+        if sound then
+            signal=nil
+            pendingSound=q
+        else signal=q end
+    end
+    function fx.traceShot(tool) cue(tool,false) end
+    local listen
+    local function listenTo(char)
+        clear()
+        if listen then listen:Disconnect() listen=nil end
+        if char then
+            listen=char.DescendantAdded:Connect(function(o)
+                if not opt.tracers or not o:IsA("Sound") or not char:GetAttribute("IsFiring") then return end
+                local p=o.Parent
+                if not p or (p.Name~="Audio" and p.Name~="Muz") then return end
+                local tool=char:FindFirstChildOfClass("Tool")
+                if tool and p:IsDescendantOf(tool) then cue(tool,true) end
+            end)
+        end
+    end
+    local nextTry,loading=0,false
+    function fx.traceStep(cam,now,preview)
+        if opt.tracers then
+            if not renderer and not loading and now>=nextTry then
+                loading,nextTry=true,now+4
+                task.spawn(function()
+                    local ok,lib=pcall(module,"ModuleScripts.GunModules.ProjectileRender")
+                    if ok then pcall(attach,lib) end
+                    loading=false
+                end)
+            end
+            local q=pendingSound or signal
+            if q and now-q.at>=(pendingSound and .025 or .1) then
+                pendingSound,signal=nil,nil
+                if q.cam==cam and q.tool.Parent==me.Character and active(cam,me.Character) and now-q.at<.4 then
+                    launch(cam,q.from,q.goal,nil,q.eye)
+                end
+            end
+        else
+            if renderer then detach() end
+            pendingSound,signal=nil,nil
+        end
+        if preview and cam then
+            if not previewStart then previewStart=now end
+            if not previewAt or now>=previewAt then
+                local x=math.sin((now-previewStart)*5)*4
+                local cf=cam.CFrame
+                emit(cam,cf:PointToWorldSpace(V(1.4,-.8,-2.5)),cf:PointToWorldSpace(V(x,.6,-12)),nil,true,true)
+                previewAt=now+math.max(.25,opt.traceLife*.65)
+            end
+        else previewAt,previewStart=nil,nil end
+        for i=#trails,1,-1 do
+            local t=trails[i]
+            local age=(now-t.born)/t.life
+            if t.cam~=cam or age>=1 or (t.test and not preview) or (not t.test and not opt.tracers) then
+                drop(i)
+            else update(t,math.max(0,age),now) end
+        end
+    end
+    on(me.CharacterAdded,listenTo)
+    on(me.CharacterRemoving,function() listenTo(nil) end)
+    listenTo(me.Character)
+    function fx.stopTracers()
+        listenTo(nil)
+        detach()
+    end
+end
 -- Reticle geometry is rebuilt only on a style change.
 local function installOptics()
     local function buildSight(parent)
@@ -3018,6 +3286,13 @@ local function installOptics()
     end
     do
         local display,held={},{}
+        function fx.visualMuzzle()
+            if held.model and held.model.Parent then return held.model:GetPivot().Position end
+            if opt.third and proxy and proxy.Parent then
+                local muz=proxy:FindFirstChild("Muz")
+                if muz then return muz.Position end
+            end
+        end
         local function clear(cache)
             if cache.model then cache.model:Destroy() end
             cache.model,cache.scale,cache.parent,cache.fade=nil,nil,nil,nil

@@ -1,4 +1,4 @@
--- Monday HvH 2.4 | client Luau
+-- Monday HvH 2.5 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -1385,11 +1385,18 @@ bindCharacter(me.Character)
 -- Keep the game's native first-person touch rotation and shift-locked yaw.
 local savedCam,eyeFrame,renderFrame
 local transparency={}
+local eyeFocus,renderFocus
+local shoulder={fade=0}
+local function resetShoulder()
+    shoulder.camera,shoulder.char,shoulder.offset,shoulder.fade=nil,nil,nil,0
+end
 local function undo()
-    if savedCam and savedCam.Parent and savedCam.CFrame==renderFrame then
-        savedCam.CFrame=eyeFrame
+    if savedCam and savedCam.Parent then
+        if savedCam.CFrame==renderFrame then savedCam.CFrame=eyeFrame end
+        if savedCam.Focus==renderFocus then savedCam.Focus=eyeFocus end
     end
     savedCam=nil
+    if fx.restoreWalk then fx.restoreWalk() end
     for part,oldValue in pairs(transparency) do
         if part.Parent then part.LocalTransparencyModifier=oldValue end
         transparency[part]=nil
@@ -1404,7 +1411,24 @@ local function show(model,value)
         end
     end
 end
-local function renderCamera()
+-- Always sweep from the eye. Slide along a side wall, then sweep the
+-- resulting diagonal again so the camera cannot cut across a corner.
+local function safeOffset(cf,offset,params)
+    local reach=offset.Magnitude
+    if reach<.001 then return Vector3.zero end
+    local hit=workspace:Spherecast(cf.Position,.24,offset,params)
+    if not hit then return offset end
+    local stop=offset.Unit*math.max(0,hit.Distance-.08)
+    local remain=offset-stop
+    local slide=stop+remain-hit.Normal*remain:Dot(hit.Normal)
+    -- Never trade a rear wall for a sideways-only view.
+    if slide:Dot(cf.LookVector)>=stop:Dot(cf.LookVector)-.05 then return stop end
+    local block=workspace:Spherecast(cf.Position,.24,slide,params)
+    if block then slide=slide.Unit*math.max(0,block.Distance-.08) end
+    if slide:Dot(cf.LookVector)<stop:Dot(cf.LookVector) then return slide end
+    return stop
+end
+local function renderCamera(dt)
     local cam,char=workspace.CurrentCamera,me.Character
     local live=active(cam,char)
     draw(live and opt.aim and opt.ring)
@@ -1417,22 +1441,28 @@ local function renderCamera()
     else
         shot=nil
     end
-    if not live or not opt.third then return end
+    if not live or not opt.third then resetShoulder() return end
     local cf=cam.CFrame
-    local offset=cf:VectorToWorldSpace(Vector3.new(opt.side,.65,opt.zoom))
+    local wanted=Vector3.new(opt.side,.65,opt.zoom)
+    if shoulder.camera~=cam or shoulder.char~=char then
+        shoulder.camera,shoulder.char,shoulder.offset=cam,char,wanted
+    end
+    -- Fast obstruction response, damped extension in camera-local space.
+    local step=math.clamp(dt or 1/60,0,.05)
+    local proposed=shoulder.offset:Lerp(wanted,1-math.exp(-11*step))
     local params=filter(char)
     params.RespectCanCollide=true
-    local hit=workspace:Spherecast(cf.Position,.24,offset,params)
-    local distance=hit and math.max(0,hit.Distance-.12) or offset.Magnitude
-    if distance<1 then
-        if fx.closeView then fx.closeView(cam) end
-        return
-    end
-    savedCam,eyeFrame=cam,cf
-    cam.CFrame=cf+offset.Unit*distance
+    local offset=safeOffset(cf,cf:VectorToWorldSpace(proposed),params)
+    shoulder.offset=cf:VectorToObjectSpace(offset)
+    local fade=math.clamp((2.15-shoulder.offset.Z)/1.4,0,1)
+    shoulder.fade=fade*fade*(3-2*fade)
+    savedCam,eyeFrame,eyeFocus=cam,cf,cam.Focus
+    cam.CFrame=cf+offset
+    -- JitterFix keys shift lock off the eye-to-focus distance.
+    cam.Focus=eyeFocus+offset
     if shot then face(cam,shot.part) end
-    renderFrame=cam.CFrame
-    show(char,0)
+    renderFrame,renderFocus=cam.CFrame,cam.Focus
+    show(char,shoulder.fade)
     show(workspace:FindFirstChild(cfg.view),1)
 end
 local function render()
@@ -2236,9 +2266,6 @@ local function installOptics()
             firstPose(cam,workspace:FindFirstChild(cfg.view),useHands)
         elseif useHands then hands(cam,workspace:FindFirstChild(cfg.view)) end
     end
-    function fx.closeView(cam)
-        renderHands(cam,aiming or (scope and scope.Parent and scope.Visible))
-    end
     local function updateView()
         if dead then return end
         local cam=workspace.CurrentCamera
@@ -2322,35 +2349,10 @@ local function installOptics()
         end
     end
     on(run.Heartbeat,publishPitch)
-    -- Build one local render rig per R6 appearance. The FPS camera may reorient
-    -- the live assembly between simulation and display. Draw all parts from
-    -- the same absolute pose that drives the character and its held model.
     local function bendPitch()
         if opt.pitchMode=="Natural" then return 0 end
         return math.clamp(bodyPitch*.26,math.rad(-22),math.rad(16))
     end
-    local function bodyFrames(root,torso,view,enabled)
-        local right=view.RightVector
-        local yaw=enabled and bodyYaw or 0
-        local facing=math.atan2(-right.Z,right.X)+yaw
-        local hipY=-torso.Size.Y*.5
-        local side=math.clamp(math.sin(yaw)*1.5,-1,1)
-        local roll=math.rad(opt.bodyLean)*side
-        if opt.yawMode=="HvH" then roll=roll*.36 end
-        local spine=root:FindFirstChild("RootJoint")
-        local position=root.CFrame.Position
-        if spine and spine:IsA("Motor6D") and spine.Part0==root and spine.Part1==torso then
-            position=(root.CFrame*spine.C0*spine.Transform*spine.C1:Inverse()).Position
-        end
-        local lower=CFrame.new(position)*CFrame.Angles(0,facing,0)
-        if not enabled then return lower,lower end
-        local upper=lower*CFrame.new(0,hipY,0)*CFrame.Angles(bendPitch(),0,roll)*CFrame.new(0,-hipY,0)
-        return upper,lower
-    end
-    local bones={
-        {"Head","Neck"},{"Left Arm","Left Shoulder"},{"Right Arm","Right Shoulder"},
-        {"Left Leg","Left Hip",true},{"Right Leg","Right Hip",true}
-    }
     local function visualPart(src,parent)
         if not src or not src:IsA("BasePart") or not src.Archivable then return end
         local p=src:Clone()
@@ -2368,87 +2370,6 @@ local function installOptics()
         p.Parent=parent
         return p
     end
-    local avatar,failedChar,retryAt
-    local function clearAvatar()
-        if avatar then
-            for _,link in ipairs(avatar.links) do link:Disconnect() end
-            avatar.model:Destroy()
-            avatar=nil
-        end
-    end
-    local function buildAvatar(char,root,torso)
-        local model=Instance.new("Model")
-        model.Name="MondayThirdPerson"
-        local rig={model=model,char=char,root=root,torso=torso,parts={},extras={},links={}}
-        local function add(name,src)
-            local copy=visualPart(src,model)
-            if copy then rig.parts[name]=copy end
-            return copy
-        end
-        if not add("Torso",torso) then model:Destroy() return end
-        for _,entry in ipairs(bones) do
-            local part=char:FindFirstChild(entry[1])
-            local joint=torso:FindFirstChild(entry[2])
-            if not (joint and joint:IsA("Motor6D") and joint.Part0==torso and joint.Part1==part
-                and add(entry[1],part)) then model:Destroy() return end
-        end
-        for _,item in ipairs(char:GetChildren()) do
-            if item:IsA("Accessory") then
-                local h=item:FindFirstChild("Handle")
-                local weld=h and h:FindFirstChild("AccessoryWeld")
-                local base=weld and weld:IsA("JointInstance") and (weld.Part0==h and weld.Part1 or weld.Part0)
-                if base and rig.parts[base.Name] then
-                    local copy=visualPart(h,model)
-                    if copy then
-                        table.insert(rig.extras,{part=copy,base=rig.parts[base.Name],offset=base.CFrame:ToObjectSpace(h.CFrame)})
-                    end
-                end
-            elseif item.Archivable and (item:IsA("Clothing") or item:IsA("ShirtGraphic")
-                or item:IsA("CharacterMesh") or item:IsA("BodyColors")) then
-                local copy=item:Clone()
-                if copy then copy:ClearAllChildren() copy.Parent=model end
-            end
-        end
-        -- A passive Humanoid lets Roblox draw classic clothing on named limbs.
-        local hum=Instance.new("Humanoid")
-        hum.RequiresNeck=false
-        hum.EvaluateStateMachine=false
-        hum.AutoRotate=false
-        hum.DisplayDistanceType=Enum.HumanoidDisplayDistanceType.None
-        hum.Parent=model
-        local function dirty(item)
-            if item:IsA("Accessory") or item:IsA("BasePart") or item:IsA("Clothing")
-                or item:IsA("CharacterMesh") or item:IsA("ShirtGraphic") then rig.dirty=true end
-        end
-        rig.links={char.ChildAdded:Connect(dirty),char.ChildRemoved:Connect(dirty)}
-        return rig
-    end
-    local function drawAvatar(char,root,torso,upper,lower,pose)
-        if avatar and (avatar.char~=char or avatar.root~=root or avatar.torso~=torso or avatar.dirty
-            or avatar.model.Parent~=savedCam) then clearAvatar() end
-        if not avatar then
-            if failedChar==char and os.clock()<retryAt then return end
-            local ok,rig=pcall(buildAvatar,char,root,torso)
-            if not ok or not rig then
-                if failedChar~=char then warn("Monday: R6 appearance not ready",rig) end
-                failedChar,retryAt=char,os.clock()+.5
-                return
-            end
-            failedChar,avatar=nil,rig
-        end
-        local parts=avatar.parts
-        parts.Torso.CFrame=upper
-        for _,entry in ipairs(bones) do
-            local joint=torso:FindFirstChild(entry[2])
-            if not joint or not joint.Part1 or joint.Part1.Parent~=char then clearAvatar() return end
-            local motion=(pose and pose[entry[2]]) or joint.Transform
-            local basis=entry[3] and lower or upper
-            parts[entry[1]].CFrame=basis*joint.C0*motion*joint.C1:Inverse()
-        end
-        for _,e in ipairs(avatar.extras) do e.part.CFrame=e.base.CFrame*e.offset end
-        avatar.model.Parent=savedCam
-        return parts.Torso
-    end
     -- Reuse the place's own third-person animation evaluator, including reloads.
     local anim,poseState
     task.spawn(function()
@@ -2456,6 +2377,13 @@ local function installOptics()
         local ok2,s=pcall(module,"Shared.Animation.PoseState")
         if ok and ok2 and type(w)=="table" and type(s)=="table" and not dead then anim,poseState=w,s end
     end)
+    -- FpsController writes this flag before CharacterPoser.Stepped. Keep
+    -- native jogging active for the real R6, including when AntiAim is off.
+    local walkOwner
+    function fx.restoreWalk()
+        if walkOwner and walkOwner.LocalFirstPerson==false then walkOwner.LocalFirstPerson=true end
+        walkOwner=nil
+    end
     local function evaluate(char,torso,grip,viewPitch)
         local rs,ls,neck=torso:FindFirstChild("Right Shoulder"),torso:FindFirstChild("Left Shoulder"),torso:FindFirstChild("Neck")
         if not (anim and rs and ls and grip and grip.Part1) then return end
@@ -2490,13 +2418,13 @@ local function installOptics()
         model:ScaleTo(1/scaleFactor)
         proxy,sourceTool,sourcePart,sourceScale=model,tool,attach,scaleFactor
     end
-    local function drawGun(torsoPose,fullBody,char,weapon)
+    local function drawGun(torsoPose,char,weapon)
         if dead or not savedCam or not char or not weapon or not opt.third then clearGun() return end
         local torso=char:FindFirstChild("Torso")
         local grip=torso and torso:FindFirstChild("ToolGrip")
         local tool=char:FindFirstChildOfClass("Tool")
         local attach=grip and grip.Part1
-        if not (tool and attach and (fullBody or grip.Part0~=torso) and attach:IsDescendantOf(tool)) then clearGun() return end
+        if not (tool and attach and grip.Part0~=torso and attach:IsDescendantOf(tool)) then clearGun() return end
         local scaleFactor=tool:GetScale()
         if scaleFactor~=scaleFactor or scaleFactor<.02 or scaleFactor>5 then clearGun() return end
         if sourceTool~=tool or sourcePart~=attach or math.abs(scaleFactor-sourceScale)>.001 then
@@ -2507,40 +2435,44 @@ local function installOptics()
             local c1=grip.C1
             local target=torsoPose*weapon*(CFrame.new(c1.Position/scaleFactor)*c1.Rotation):Inverse()
             proxy:PivotTo(target*proxy.PrimaryPart.PivotOffset)
+            show(proxy,shoulder.fade)
             proxy.Parent=savedCam
             show(tool,1)
             return true
         end
     end
-    local poseFrame
+    local gunOwner,gunGrip,gunTilted
     local function drawCharacter()
         local char=me.Character
         if dead or not opt.third or not char or not savedCam or savedCam~=workspace.CurrentCamera then
             clearGun()
-            clearAvatar()
             if opt.third and monitor then monitor.Visible=false end
             return
         end
-        local root=char:FindFirstChild("HumanoidRootPart")
+        if poseState and poseState.LocalFirstPerson==true and not table.isfrozen(poseState) then
+            walkOwner=poseState
+            poseState.LocalFirstPerson=false
+        end
         local torso=char:FindFirstChild("Torso")
-        if not root or not torso then clearGun() clearAvatar() return end
+        local root=char:FindFirstChild("HumanoidRootPart")
+        if not torso or not root then clearGun() showPose(savedCam,nil) return end
         local enabled=opt.anti and posedChar==char and not root.Anchored and
             not (opt.pauseShot and char:GetAttribute("IsFiring"))
-        local upper,lower=bodyFrames(root,torso,savedCam.CFrame,enabled)
-        local pose,weapon=poseFrame,gunPose
-        if not enabled then
-            -- Keep the same shoulder-camera presentation when firing or disabling AntiAim.
-            local ok,p,g=pcall(evaluate,char,torso,torso:FindFirstChild("ToolGrip"),nativePitch(savedCam))
-            pose,weapon=ok and p or nil,ok and g or nil
-        end
-        local visible=drawAvatar(char,root,torso,upper,lower,pose)
-        if visible then
-            show(char,1)
-            if not drawGun(upper,true,char,weapon) then show(char:FindFirstChildOfClass("Tool"),0) end
+        local grip=torso:FindFirstChild("ToolGrip")
+        -- Read the displayed torso; never compute a second body from camera yaw.
+        if shoulder.fade>=1 or not grip or grip.Part0==torso then
+            clearGun()
         else
-            drawGun(torso.CFrame,false,char,weapon)
+            local weapon=gunTilted==enabled and gunOwner==char and gunGrip==grip.Part1 and gunPose
+            if not weapon then
+                local ok,_,g=pcall(evaluate,char,torso,grip,nativePitch(savedCam))
+                if ok then weapon=g end
+            end
+            if not drawGun(torso.CFrame,char,weapon) then
+                show(char:FindFirstChildOfClass("Tool"),1)
+            end
         end
-        showPose(savedCam,enabled and char,visible or torso)
+        showPose(savedCam,enabled and char,torso)
     end
     run:BindToRenderStep(token.."HeldVisual",Enum.RenderPriority.Last.Value+1,drawCharacter)
     local owner,prior,align,priorGoal,goal
@@ -2552,18 +2484,61 @@ local function installOptics()
         end
     end
     local function release()
-        poseFrame,posedChar,gunPose=nil,nil,nil
+        gunOwner,gunGrip,posedChar,gunPose,gunTilted=nil,nil,nil,nil,nil
         if monitor then monitor.Visible=false end
         clearPose()
         if owner and owner.Parent and owner.AutoRotate==false then owner.AutoRotate=prior end
         if align and align.Parent and align.CFrame==goal then align.CFrame=priorGoal end
         owner,align=nil,nil
     end
+    local function setMotion(joint,motion)
+        originalPose[joint]=joint.Transform
+        joint.Transform=motion
+        written[joint]=joint.Transform
+    end
+    -- Only tilt the live torso. The root already carries yaw. Compensate
+    -- both hips so the game's stride stays on the ground, in the same frame.
+    local function bendRig(root,torso)
+        local spine=root:FindFirstChild("RootJoint")
+        local left,right=torso:FindFirstChild("Left Hip"),torso:FindFirstChild("Right Hip")
+        local function valid(j,b)
+            return j and j:IsA("Motor6D") and j.Enabled and j.Part0==b and j.Part1
+        end
+        if not valid(spine,root) or spine.Part1~=torso or not valid(left,torso) or not valid(right,torso) then return end
+        local roll=math.rad(opt.bodyLean)*math.clamp(math.sin(bodyYaw)*1.5,-1,1)
+        if opt.yawMode=="HvH" then roll=roll*.36 end
+        local hip=CFrame.new(0,-torso.Size.Y*.5,0)
+        local bend=hip*CFrame.Angles(bendPitch(),0,roll)*hip:Inverse()
+        setMotion(spine,spine.Transform*spine.C1:Inverse()*bend*spine.C1)
+        local inverse=bend:Inverse()
+        setMotion(left,left.C0:Inverse()*inverse*left.C0*left.Transform)
+        setMotion(right,right.C0:Inverse()*inverse*right.C0*right.Transform)
+    end
     local joints={"Right Shoulder","Left Shoulder","ToolGrip","Neck"}
     local function turn(dt)
         clearPose()
         local char,cam=me.Character,workspace.CurrentCamera
-        if dead or not opt.anti or not active(cam,char) or (opt.pauseShot and char:GetAttribute("IsFiring")) then release() return end
+        if dead or not (opt.anti or opt.third) or not active(cam,char) then release() return end
+        if not opt.anti or (opt.pauseShot and char:GetAttribute("IsFiring")) then
+            release()
+            -- First-person tools can be scaled. Match the real shoulders to
+            -- the full-size grip without touching root yaw or hip animations.
+            if opt.third and savedCam==cam then
+                local torso=char:FindFirstChild("Torso")
+                local grip=torso and torso:FindFirstChild("ToolGrip")
+                if grip and grip.Part0~=torso and grip.Part1 then
+                    local ok,pose,weapon=pcall(evaluate,char,torso,grip,nativePitch(cam))
+                    if ok and pose then
+                        gunOwner,gunGrip,gunPose,gunTilted=char,grip.Part1,weapon,false
+                        for name,motion in pairs(pose) do
+                            local j=torso:FindFirstChild(name)
+                            if j and j:IsA("Motor6D") and j.Part0==torso and j.Part1 then setMotion(j,motion) end
+                        end
+                    end
+                end
+            end
+            return
+        end
         local hum=char:FindFirstChildOfClass("Humanoid")
         local root=char:FindFirstChild("HumanoidRootPart")
         if not root or root.Anchored or hum.Sit or hum.PlatformStand then release() return end
@@ -2590,11 +2565,13 @@ local function installOptics()
         if not a or root.CFrame.LookVector:Dot(facing.LookVector)<.99996 then
             root.CFrame=CFrame.new(root.Position)*facing
         end
-        gunPose,poseFrame=nil,nil
+        gunOwner,gunGrip,gunPose=nil,nil,nil
         local torso=char:FindFirstChild("Torso")
         if torso then
-            local ok,pose,weapon=pcall(evaluate,char,torso,torso:FindFirstChild("ToolGrip"))
-            if ok and pose then gunPose,poseFrame=weapon,pose else pose=nil end
+            if opt.third then bendRig(root,torso) end
+            local grip=torso:FindFirstChild("ToolGrip")
+            local ok,pose,weapon=pcall(evaluate,char,torso,grip)
+            if ok and pose then gunOwner,gunGrip,gunPose,gunTilted=char,grip.Part1,weapon,true else pose=nil end
             local pitch=math.rad(math.clamp(tonumber(char:GetAttribute("AimPitch")) or 0,-90,90))
             for _,name in ipairs(joints) do
                 local j=torso:FindFirstChild(name)
@@ -2605,26 +2582,21 @@ local function installOptics()
                         local delta=(tilt-(opt.third and bendPitch() or 0)-pitch)*(name=="Neck" and .8 or 1)
                         target=pivot:Inverse()*CFrame.Angles(delta,0,0)*pivot*j.Transform
                     end
-                    if target then
-                        if not poseFrame then poseFrame={} end
-                        poseFrame[name]=target
-                        originalPose[j]=j.Transform
-                        j.Transform=target
-                        written[j]=j.Transform
-                    end
+                    if target then setMotion(j,target) end
                 end
             end
         end
     end
+    on(run.PreAnimation,clearPose)
     on(run.PreSimulation,turn)
     local function reset()
         removeOffset()
         cameraFov(nil,false)
         unmask()
         stopSharing()
-        clearAvatar()
+        undo()
+        resetShoulder()
         clearGun()
-        failedChar=nil
         release()
         aiming,scope,hudRef=false,nil,nil
     end

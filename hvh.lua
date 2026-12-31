@@ -1,4 +1,4 @@
--- Monday HvH 2.2 | client Luau
+-- Monday HvH 2.3 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -35,7 +35,7 @@ local opt={aim=false,ring=true,radius=70,part="Head",chance=100,bots=true,
     trails=false,trailStyle="Neon",trailColor="Orange",trailRainbow=false,
     trailWidth=1,trailLife=.8,trailFlow=1,trailOpacity=90,
     cross=false,reticle="Classic",crossColor="Gold",length=7,gap=3,weight=2,border=true,
-    anti=false,yawMode="Reverse",yawOffset=0,pitchMode="Down",swing=48,tempo=3,pauseShot=true,poseMeter=true,sharePitch=true,fpPose=true,
+    anti=false,yawMode="Reverse",yawOffset=0,pitchMode="Down",swing=48,tempo=3,pauseShot=true,poseMeter=true,sharePitch=true,fpPose=true,bodyLean=16,
     customFov=false,screenFov=90,keepScope=true,
     hands=false,depth=.35,horiz=0,vert=0,roll=0,keepHands=true}
 local connections={}
@@ -404,7 +404,7 @@ local pages={
         {"Yaw","yawMode",{"Reverse","Static","Jitter","Spin","Sway","Switch","Random"}},
         {"Pitch","pitchMode",{"Down","Level","Up","Jitter","Natural"}},
         {"Yaw offset","yawOffset",-180,180,5,"°"},{"Amplitude","swing",0,180,2,"°"},
-        {"Speed","tempo",.5,10,.5," Hz"},{"Pause on shot","pauseShot"},
+        {"Speed","tempo",.5,10,.5," Hz"},{"Body lean","bodyLean",0,28,1,"°"},{"Pause on shot","pauseShot"},
         {"First person","fpPose"},{"Pose indicator","poseMeter"},{"Share pitch","sharePitch"}}},
     {"Custom FOV","customFov",{{"Camera FOV","screenFov",40,120,1,"°"},{"Keep scope zoom","keepScope"}}},
     {"Hands","hands",{{"Distance","depth",-1,2,.05},{"Horizontal","horiz",-1,1,.05},
@@ -2188,9 +2188,9 @@ local function installOptics()
         part.CFrame=CFrame.new(cf.Position+basis:VectorToWorldSpace(shift))*basis*rotation*basis:Inverse()*cf.Rotation
         appliedPose=part.CFrame
     end
-    -- Compact pose monitor. The arrow follows measured root yaw relative to the current view.
+    -- Measure the visible torso in third person and the root in first person.
     local monitor,needle,caption
-    local function showPose(cam,char)
+    local function showPose(cam,char,visibleTorso)
         if not opt.poseMeter or not char or char~=posedChar or not opt.anti or not cam then
             if monitor then monitor.Visible=false end
             return
@@ -2214,7 +2214,12 @@ local function installOptics()
             caption.TextColor3=gold
         end
         local r,c=root.CFrame.RightVector,cam.CFrame.RightVector
-        local y=math.deg(math.atan2(-r.Z,r.X)-math.atan2(-c.Z,c.X))
+        local heading=math.atan2(-r.Z,r.X)
+        if visibleTorso then
+            local forward=visibleTorso.CFrame.LookVector
+            heading=math.atan2(-forward.X,-forward.Z)
+        end
+        local y=math.deg(heading-math.atan2(-c.Z,c.X))
         y=math.floor(y+.5)%360
         if y>180 then y=y-360 end
         local p=math.floor(math.deg(bodyPitch)+.5)
@@ -2239,7 +2244,7 @@ local function installOptics()
                 firstPose(cam,workspace:FindFirstChild(cfg.view),useHands)
             elseif useHands then hands(cam,workspace:FindFirstChild(cfg.view)) end
         end
-        showPose(cam,live and me.Character)
+        if not opt.third or not live then showPose(cam,live and me.Character) end
         reticle(live,overlay)
     end
     run:BindToRenderStep(token.."ResetHands",Enum.RenderPriority.Camera.Value-1,removeOffset)
@@ -2303,6 +2308,49 @@ local function installOptics()
         end
     end
     on(run.Heartbeat,publishPitch)
+    -- Third person: place the R6 torso after the camera and the native animation
+    -- pass. A root heading alone doesn't describe the pose drawn on the screen.
+    local savedOffsets,drawnOffsets={},{}
+    local function restoreRig()
+        for joint,old in pairs(savedOffsets) do
+            if joint.Parent and joint.C0==drawnOffsets[joint] then joint.C0=old end
+            savedOffsets[joint],drawnOffsets[joint]=nil,nil
+        end
+    end
+    local function setOffset(joint,cf)
+        savedOffsets[joint]=joint.C0
+        joint.C0=cf
+        drawnOffsets[joint]=joint.C0
+    end
+    local function bendPitch()
+        if opt.pitchMode=="Natural" then return 0 end
+        return math.clamp(bodyPitch*.32,math.rad(-24),math.rad(16))
+    end
+    local function poseTorso(root,torso,view)
+        local spine=root:FindFirstChild("RootJoint")
+        if not spine or not spine:IsA("Motor6D") or not spine.Enabled
+            or spine.Part0~=root or spine.Part1~=torso then return end
+        local right=view.RightVector
+        local yaw=math.atan2(-right.Z,right.X)+bodyYaw
+        local side=math.clamp(math.sin(bodyYaw)*1.5,-1,1)
+        local bend=CFrame.Angles(bendPitch(),0,math.rad(opt.bodyLean)*side)
+        local upright=CFrame.Angles(0,yaw,0)
+        -- Keep the hip line at the animated height. Turn the feet with the body
+        -- while retaining the game's stride and jump transforms.
+        local base=root.CFrame*spine.C0*spine.Transform*spine.C1:Inverse()
+        local hipY=-torso.Size.Y*.5
+        local target=CFrame.new(base.Position)*upright*CFrame.new(0,hipY,0)
+            *bend*CFrame.new(0,-hipY,0)
+        setOffset(spine,root.CFrame:ToObjectSpace(target)*spine.C1*spine.Transform:Inverse())
+        local legs=CFrame.new(0,hipY,0)*bend:Inverse()*CFrame.new(0,-hipY,0)
+        for _,name in ipairs({"Left Hip","Right Hip"}) do
+            local hip=torso:FindFirstChild(name)
+            if hip and hip:IsA("Motor6D") and hip.Enabled and hip.Part0==torso and hip.Part1 then
+                setOffset(hip,legs*hip.C0)
+            end
+        end
+        return target
+    end
     -- Reuse the place's own third-person animation evaluator, including reloads.
     local anim,poseState
     task.spawn(function()
@@ -2317,7 +2365,7 @@ local function installOptics()
         if not hold then return end
         local stateCopy={}
         for k,v in pairs(poseState.Get(char)) do stateCopy[k]=v end
-        stateCopy.pitch=math.deg(bodyPitch)
+        stateCopy.pitch=math.deg(bodyPitch-(opt.third and bendPitch() or 0))
         local c0=grip.Part0==torso and grip.C0 or rs.C0*CFrame.Angles(0,-math.pi*.5,0)*CFrame.new(-1,-.5,0)
         local r,l,g,n=anim.Evaluate(hold,stateCopy,os.clock(),{
             firstPerson=false,scale=1,rsC0=rs.C0,lsC0=ls.C0,tgC0=c0,neckC0=neck and neck.C0})
@@ -2356,7 +2404,7 @@ local function installOptics()
         model:ScaleTo(1/scaleFactor)
         proxy,sourceTool,sourcePart,sourceScale=model,tool,attach,scaleFactor
     end
-    local function drawGun()
+    local function drawGun(torsoPose)
         if dead or not savedCam or not posedChar or not gunPose or not opt.anti or not opt.third then clearGun() return end
         local torso=posedChar:FindFirstChild("Torso")
         local grip=torso and torso:FindFirstChild("ToolGrip")
@@ -2371,13 +2419,28 @@ local function installOptics()
         end
         if proxy then
             local c1=grip.C1
-            local target=torso.CFrame*gunPose*(CFrame.new(c1.Position/scaleFactor)*c1.Rotation):Inverse()
+            local target=(torsoPose or torso.CFrame)*gunPose*(CFrame.new(c1.Position/scaleFactor)*c1.Rotation):Inverse()
             proxy:PivotTo(target*proxy.PrimaryPart.PivotOffset)
             proxy.Parent=savedCam
             show(tool,1)
         end
     end
-    run:BindToRenderStep(token.."HeldVisual",Enum.RenderPriority.Last.Value,drawGun)
+    local function drawCharacter()
+        restoreRig()
+        if dead or not opt.third or not opt.anti or not posedChar or posedChar~=me.Character or not savedCam then
+            clearGun()
+            if opt.third and monitor then monitor.Visible=false end
+            return
+        end
+        local root=posedChar:FindFirstChild("HumanoidRootPart")
+        local torso=posedChar:FindFirstChild("Torso")
+        if not root or not torso or root.Anchored then clearGun() return end
+        local torsoPose=poseTorso(root,torso,savedCam.CFrame)
+        drawGun(torsoPose)
+        showPose(savedCam,posedChar,torso)
+    end
+    run:BindToRenderStep(token.."HeldVisual",Enum.RenderPriority.Last.Value+1,drawCharacter)
+    run:BindToRenderStep(token.."Unpose",Enum.RenderPriority.Camera.Value-3,restoreRig)
     local owner,prior,align,priorGoal,goal
     local originalPose,written={},{}
     local function clearPose()
@@ -2387,6 +2450,7 @@ local function installOptics()
         end
     end
     local function release()
+        restoreRig()
         posedChar,gunPose=nil,nil
         if monitor then monitor.Visible=false end
         if proxy then clearGun() end
@@ -2397,6 +2461,7 @@ local function installOptics()
     end
     local joints={"Right Shoulder","Left Shoulder","ToolGrip","Neck"}
     local function turn(dt)
+        restoreRig()
         clearPose()
         local char,cam=me.Character,workspace.CurrentCamera
         if dead or not opt.anti or not active(cam,char) or (opt.pauseShot and char:GetAttribute("IsFiring")) then release() return end
@@ -2438,7 +2503,7 @@ local function installOptics()
                     local target=pose and pose[name]
                     if not target and opt.pitchMode~="Natural" then
                         local pivot=name=="Neck" and j.C0.Rotation or CFrame.new(0,-.5,0)*j.C0
-                        local delta=(tilt-pitch)*(name=="Neck" and .8 or 1)
+                        local delta=(tilt-(opt.third and bendPitch() or 0)-pitch)*(name=="Neck" and .8 or 1)
                         target=pivot:Inverse()*CFrame.Angles(delta,0,0)*pivot*j.Transform
                     end
                     if target then
@@ -2462,6 +2527,7 @@ local function installOptics()
     on(me.CharacterRemoving,reset)
     function fx.resetView()
         run:UnbindFromRenderStep(token.."ResetHands")
+        run:UnbindFromRenderStep(token.."Unpose")
         run:UnbindFromRenderStep(token.."HeldVisual")
         run:UnbindFromRenderStep(token.."Optics")
         reset()

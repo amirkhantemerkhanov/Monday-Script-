@@ -1,4 +1,4 @@
--- Monday HvH 2.6 | client Luau
+-- Monday HvH 2.7 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -37,6 +37,8 @@ local opt={aim=false,ring=true,radius=70,part="Head",chance=100,bots=true,
     cross=false,reticle="Classic",crossColor="Gold",length=7,gap=3,weight=2,border=true,
     anti=false,yawMode="HvH",yawOffset=0,pitchMode="Down",swing=48,tempo=3,pauseShot=true,poseMeter=true,sharePitch=true,fpPose=true,bodyLean=16,
     customFov=false,screenFov=90,keepScope=true,
+    fakeLag=false,lagMode="Pulse",lagMs=120,lagRun=320,lagAfter=180,lagBox=true,
+    lagSize=1,lagLine=3,lagFill=10,lagAge=true,lagColor="Orange",
     dynamic=false,camMode="Cinema",camSmooth=65,camOrbit=40,camLift=65,camPull=1.25,
     customHand=false,skinGun="Solar Saber",skinKnife="Karambit",skinColor="Orange",
     finish="Neon",skinScale=1,skinTilt=0,stockScope=true,
@@ -426,7 +428,12 @@ local pages={
     {"CustomHand","customHand",{{"Gun","skinGun",{"Stock", "Solar Saber", "Karambit", "Tanto", "Stiletto", "Butterfly", "Kunai", "Katana", "Push Dagger", "Kukri", "Cleaver", "Trident", "Twin Axe", "War Hammer", "Scythe", "Star Wand", "Crystal", "Black Hole", "Saturn", "Lantern", "Lollipop", "Bloom", "Arcade", "Volt", "Ice Pop"}},
         {"Knife","skinKnife",{}},{"Finish","finish",{"Neon","Steel","Matte"}},
         {"Accent","skinColor","palette"},{"Size","skinScale",.55,1.6,.05,"×"},
-        {"Angle","skinTilt",-60,60,5,"°"},{"Stock in scope","stockScope"}}}
+        {"Angle","skinTilt",-60,60,5,"°"},{"Stock in scope","stockScope"}}},
+    {"FakeLag","fakeLag",{{"Movement","lagMode",{"Pulse","Delay"}},
+        {"Delay","lagMs",0,1000,10," ms"},{"Pulse run","lagRun",100,1000,10," ms"},
+        {"After shot","lagAfter",0,600,10," ms"},{"Old position box","lagBox"},
+        {"Color","lagColor","palette"},{"Box size","lagSize",.65,1.5,.05,"×"},
+        {"Outline","lagLine",1,8,1},{"Fill","lagFill",0,65,5,"%"},{"Show age","lagAge"}}}
 }
 pages[20][3][2][3]=pages[20][3][1][3]
 local binds={}
@@ -621,12 +628,11 @@ local function handPicker(parent,y,compact)
 end
 handPicker(style,90,true)
 local preview,info,sample
-local fxStatus=text(effects,"",4,186,226,20,11)
-fxStatus.TextColor3=muted
-fxStatus.TextXAlignment=Enum.TextXAlignment.Center
+local fxStatus
 for i,def in ipairs(pages) do
-    local tab=i>=19 and style or i<=5 and home or (i<=10 and visuals or i<=14 and effects or more)
-    local row=switch(tab,(i>=19 and i-19 or i>=15 and i-15 or (i-1)%5)*45,def[1],def[2],true)
+    local isLag=def[2]=="fakeLag"
+    local tab=isLag and effects or i>=19 and style or i<=5 and home or (i<=10 and visuals or i<=14 and effects or more)
+    local row=switch(tab,(isLag and 4 or i>=19 and i-19 or i>=15 and i-15 or (i-1)%5)*45,def[1],def[2],true)
     local gear=text(row,"⚙",193,3,34,34,20,true)
     gear.BackgroundColor3=ink
     gear.BackgroundTransparency=.35
@@ -659,7 +665,13 @@ for i,def in ipairs(pages) do
         on(preview.Activated,function() playSound(true) end)
         y=y+67
     end
-    if tab==effects then
+    if def[2]=="killFX" then
+        fxStatus=text(page,"",4,y,226,20,11)
+        fxStatus.TextColor3=muted
+        fxStatus.TextXAlignment=Enum.TextXAlignment.Center
+        y=y+24
+    end
+    if tab==effects and not isLag then
         local test=text(page,(def[2]=="lines" or def[2]=="trails") and "Preview  •  4 s" or "Preview",0,y,234,38,14,true)
         test.BackgroundTransparency=0
         test.BackgroundColor3=gold
@@ -1289,13 +1301,72 @@ end
 local function resetChain()
     lastHum,lastState,landed,speed=nil,nil,-math.huge,0
 end
+-- FakeLag is a ground movement effect. Do not queue firing or camera updates.
+local lag={untilTime=0,queue={}}
+local function clearInput()
+    lag.start,lag.last,lag.first,lag.count=nil,nil,1,0
+    lag.owner=nil
+end
+local function resetLag()
+    clearInput()
+    lag.untilTime=0
+end
+local function shotBreak()
+    clearInput()
+    lag.untilTime=os.clock()+opt.lagAfter*.001
+end
+local function lagDirection(char,hum,dir,air)
+    local now=os.clock()
+    if char:GetAttribute("IsFiring") then shotBreak() return dir end
+    if air or hum.Jump or now<lag.untilTime or opt.lagMs<=0 then
+        clearInput()
+        return dir
+    end
+    if lag.owner~=hum or not lag.start or lag.mode~=opt.lagMode or lag.delay~=opt.lagMs
+        or lag.run~=opt.lagRun or now-lag.last>.22 or now<lag.last then
+        clearInput()
+        lag.start,lag.owner,lag.mode,lag.delay,lag.run=now,hum,opt.lagMode,opt.lagMs,opt.lagRun
+    end
+    lag.last=now
+    if opt.lagMode=="Pulse" then
+        local phase=((now-lag.start)*1000)%(lag.run+lag.delay)
+        if phase<lag.run then return dir end
+        return Vector3.zero
+    end
+    -- Delay only held ground input. Letting go drops every pending sample.
+    local cap=72
+    local endIndex=(lag.first+lag.count-2)%cap+1
+    local tail=lag.count>0 and lag.queue[endIndex]
+    if not tail or now-tail.at>=1/60-.0001 then
+        if lag.count==cap then
+            lag.first=lag.first%cap+1
+            lag.count=lag.count-1
+        end
+        local index=(lag.first-1+lag.count)%cap+1
+        local sample=lag.queue[index] or {}
+        sample.at,sample.dir=now,dir
+        lag.queue[index]=sample
+        lag.count=lag.count+1
+    end
+    local at=now-lag.delay*.001
+    while lag.count>1 and lag.queue[lag.first%cap+1].at<=at do
+        lag.first=lag.first%cap+1
+        lag.count=lag.count-1
+    end
+    local first=lag.queue[lag.first]
+    if first.at<=at then return first.dir end
+    return Vector3.zero
+end
+on(me.CharacterRemoving,resetLag)
 local function moveStep()
-    if not opt.strafe and not opt.hop and not boosted and not lastHum then return end
+    if not opt.fakeLag and (lag.start or lag.untilTime>0) then resetLag() end
+    if not opt.fakeLag and not opt.strafe and not opt.hop and not boosted and not lastHum then return end
     local char=me.Character
     local hum=char and char:FindFirstChildOfClass("Humanoid")
     local root=char and char:FindFirstChild("HumanoidRootPart")
     if not hum or not root or root.Anchored or hum.WalkSpeed<=0 or hum.Sit or hum.PlatformStand
         or not active(workspace.CurrentCamera,char) then
+        clearInput()
         stopStrafe()
         resetChain()
         return
@@ -1303,6 +1374,7 @@ local function moveStep()
     local mode=hum:GetState()
     local air=mode==HS.Jumping or mode==HS.Freefall
     if not air and mode~=HS.Running and mode~=HS.Landed and mode~=HS.RunningNoPhysics then
+        clearInput()
         stopStrafe()
         resetChain()
         return
@@ -1313,6 +1385,7 @@ local function moveStep()
     if dir.Magnitude<.02 then
         -- Cancel only the previous Strafe push on release, never the jump.
         if opt.strafe and heldRoot==root then root.AssemblyLinearVelocity=Vector3.new(0,v.Y,0) end
+        clearInput()
         stopStrafe()
         resetChain()
         return
@@ -1339,6 +1412,17 @@ local function moveStep()
         lastState=mode
     else
         resetChain()
+    end
+    if opt.fakeLag then
+        local command=lagDirection(char,hum,dir,air)
+        if command~=dir then
+            hum:Move(command,false)
+            dir=command
+        end
+        if dir.Magnitude<.02 then
+            if base and heldRoot==root then root.AssemblyLinearVelocity=Vector3.new(0,v.Y,0) end
+            return
+        end
     end
     local hopSpeed=math.min(speed,opt.cap)
     if base then
@@ -1440,7 +1524,9 @@ local function bindCharacter(char)
     pending=nil
     if not char then return end
     fireConn=char:GetAttributeChangedSignal("IsFiring"):Connect(function()
-        if dead or not char:GetAttribute("IsFiring") then pending=nil return end
+        if dead or char~=me.Character then return end
+        if opt.fakeLag then shotBreak() end
+        if not char:GetAttribute("IsFiring") then pending=nil return end
         if not (opt.aim or opt.box) then return end
         local cam=workspace.CurrentCamera
         if not active(cam,char) then return end
@@ -1575,6 +1661,118 @@ local function render()
     local hum=char and char:FindFirstChildOfClass("Humanoid")
     local live=cam and hum and hum.Health>0 and ((state and state.Is("Match")) or active(cam,char))
     overlay(cam,live)
+    fx.oldBox(cam,char,live)
+end
+do
+    -- 72 samples at up to 60 Hz cover a one-second window plus frame jitter.
+    local capacity=72
+    local function record(h,root,now)
+        local cf=root.CFrame
+        local p=cf.Position
+        if p.X~=p.X or p.Y~=p.Y or p.Z~=p.Z or p.Magnitude>1e7 then
+            h.count,h.last=0,nil
+            return false
+        end
+        local prev=h.last
+        if prev and (root~=h.root or now<prev.at or now-prev.at>.22
+            or (p-prev.cf.Position).Magnitude>math.max(9,120*(now-prev.at))) then
+            h.last,h.count=nil,0
+            prev=nil
+        end
+        if not prev or now-prev.at>=1/60-.0001 then
+            local i=(h.index or 0)%capacity+1
+            local s=h[i] or {}
+            s.at,s.cf=now,cf
+            h[i],h.index,h.root,h.last=s,i,root,s
+            h.count=math.min(capacity,(h.count or 0)+1)
+        end
+        return true
+    end
+    local function readAt(h,at)
+        local count=h.count or 0
+        if count==0 or not h.last or at~=at then return end
+        if at>=h.last.at then return h.last.cf,h.last.at end
+        local function sample(n)
+            return h[(h.index-count+n-1)%capacity+1]
+        end
+        local lo,hi=1,count
+        if at<sample(lo).at then return end
+        while hi-lo>1 do
+            local mid=math.floor((lo+hi)/2)
+            if sample(mid).at<=at then lo=mid else hi=mid end
+        end
+        local a,b=sample(lo),sample(hi)
+        return a.cf:Lerp(b.cf,math.clamp((at-a.at)/(b.at-a.at),0,1)),at
+    end
+    -- Render-only box. No character attachments or changes to existing parts.
+    local function removeMarker(cache,key)
+        local marker=cache[key]
+        if marker then
+            marker.part:Destroy()
+            cache[key]=nil
+        end
+    end
+    local function drawMarker(cache,key,cam,cf,size,color,thickness,fill,label)
+        local mark=cache[key]
+        if mark and mark.part.Parent~=cam then
+            removeMarker(cache,key)
+            mark=nil
+        end
+        if not mark then
+            local p=make("Part",cam,{Name="MondayHistory",Transparency=1,Anchored=true,
+                CastShadow=false,CanCollide=false,CanQuery=false,CanTouch=false,Size=size,CFrame=cf})
+            local border=make("SelectionBox",p,{Adornee=p,Transparency=0})
+            local tag=make("BillboardGui",p,{Adornee=p,Size=px(116,20),AlwaysOnTop=false,
+                LightInfluence=0,StudsOffsetWorldSpace=Vector3.new(0,size.Y/2+.43,0)})
+            local caption=text(tag,"",0,0,116,20,12)
+            caption.TextXAlignment=Enum.TextXAlignment.Center
+            caption.TextStrokeTransparency=.14
+            mark={part=p,border=border,tag=tag,caption=caption}
+            cache[key]=mark
+        end
+        if mark.part.Size~=size then
+            mark.part.Size=size
+            mark.tag.StudsOffsetWorldSpace=Vector3.new(0,size.Y/2+.43,0)
+        end
+        mark.part.CFrame=cf
+        mark.border.Color3=color
+        mark.border.SurfaceColor3=color
+        mark.border.LineThickness=thickness
+        mark.border.SurfaceTransparency=1-fill/100
+        mark.tag.Enabled=label~=nil
+        if label then
+            mark.caption.Text=label
+            mark.caption.TextColor3=color
+        end
+    end
+    local history,markers={},{}
+    function fx.stopOldBox()
+        history.last,history.root,history.count=nil,nil,0
+        removeMarker(markers,"past")
+    end
+    function fx.oldBox(cam,char,live)
+        if not live or not opt.fakeLag or not opt.lagBox or opt.lagMs<=0 or not active(cam,char) then
+            if history.last or markers.past then fx.stopOldBox() end
+            return
+        end
+        local root=char:FindFirstChild("HumanoidRootPart")
+        local now=os.clock()
+        if not root or root.Anchored or not record(history,root,now) then fx.stopOldBox() return end
+        local past,at=readAt(history,now-opt.lagMs*.001)
+        if not past then removeMarker(markers,"past") return end
+        -- Use body dimensions only; held models, trails and accessories do not change bounds.
+        local torso=char:FindFirstChild("Torso") or root
+        local head=char:FindFirstChild("Head")
+        local leg=char:FindFirstChild("Left Leg") or char:FindFirstChild("Right Leg")
+        local below=leg and leg.Size.Y or torso.Size.Y
+        local above=head and head.Size.Y or torso.Size.Y*.5
+        local width=torso.Size.X*1.55
+        local size=Vector3.new(width,torso.Size.Y+above+below,math.max(torso.Size.Z*1.55,width*.5))*opt.lagSize
+        local label=opt.lagAge and ("−"..math.floor((now-at)*1000+.5).." ms") or nil
+        drawMarker(markers,"past",cam,past*CFrame.new(0,(above-below)*.5,0),size,
+            palette[opt.lagColor] or orange,opt.lagLine*.01,opt.lagFill,label)
+    end
+    on(me.CharacterRemoving,fx.stopOldBox)
 end
 -- Local screen effects. The dump's GunHud and Effect.Effects both use ConfirmedElim.
 do
@@ -3095,6 +3293,8 @@ on(gui.Destroying,function()
     dead=true
     fx.resetView()
     fx.cleanup()
+    fx.stopOldBox()
+    resetLag()
     stopStrafe()
     clearESP()
     resetWorld()

@@ -1,4 +1,4 @@
--- Monday HvH 2.9 | client Luau
+-- Monday HvH 3.0 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -27,6 +27,8 @@ local opt={aim=false,ring=true,radius=70,part="Head",chance=100,bots=true,
     esp=false,names=true,hpText=true,distance=true,range=450,visibleOnly=false,
     openColor="Gold",wallColor="Orange",strafe=false,boost=14,
     world=false,toneWorld="Amber",lightMix=15,saturation=15,exposure=0,rays=12,
+    atmosphere=false,snowfall="Soft",snowRate=100,wind=3,ice=true,frost=32,crystals=18,
+    hats=false,hatShape="Santa",hatColor="Red",hatSize=100,hatLift=0,hatWho="Self",
     weather="Off",rate=100,shadow=true,clock=18,customTime=false,
     killFX=false,killStyle="Hologram",killColor="Orange",fxPower=75,fxTime=1.1,
     lines=false,lineStyle="Hybrid",lineColor="Gold",rainbow=false,lineCount=12,
@@ -121,7 +123,7 @@ local function text(parent,title,x,y,w,h,size,button)
     end
     return obj
 end
-local panel=tile(gui,0,0,258,236,white,.115)
+local panel=tile(gui,0,0,258,322,white,.115)
 panel.Active=true
 panel.ZIndex=5
 panel.AnchorPoint=mid
@@ -165,6 +167,75 @@ do
         bars[2].BackgroundColor3=rgb(255,87,8)
     end
     monogram(fab,9,9,28)
+end
+-- Hand-built cap, eaves and a warm string of lights; no external textures.
+do
+    local snow,blue,red,berry=rgb(251,253,255),rgb(185,219,248),rgb(231,46,60),rgb(167,23,46)
+    local function soft(p,x,y,w,h,c,a,z)
+        local q=tile(p,x,y,w,h,c)
+        q.Rotation=a or 0
+        q.ZIndex=z or 2
+        return q
+    end
+    local cap=soft(fab,-2,-16,32,24,snow,-22)
+    cap.BackgroundTransparency=1
+    soft(cap,5,4,23,16,berry,-23)
+    soft(cap,11,2,21,11,red,12)
+    soft(cap,3,7,22,14,red,-20)
+    soft(cap,8,6,12,3,rgb(255,107,94),-23)
+    soft(cap,24,4,9,12,red,-24)
+    soft(cap,0,16,29,9,blue)
+    soft(cap,0,15,29,8,snow)
+    for j=0,4 do soft(cap,1+j*5,14+(j%2),8,8,snow) end
+    soft(cap,25,11,11,11,blue)
+    soft(cap,25,10,10,10,snow)
+    soft(fab,35,29,2,10,snow,0)
+    soft(fab,31,33,10,2,snow,0)
+    local function drift(x,y,w,d)
+        soft(panel,x,y+2,w,d,blue,0,7)
+        soft(panel,x,y,w,d,snow,0,7)
+    end
+    drift(19,-3,220,6)
+    for _,b in ipairs({{18,-4,31,9},{38,-7,24,12},{56,-4,28,10},{75,-2,26,6},
+        {101,-3,21,7},{133,-5,39,9},{165,-3,38,8},{200,-5,27,10},{218,-3,21,7}}) do
+        drift(table.unpack(b))
+    end
+    for _,j in ipairs({31,37,74,148,186,225}) do soft(panel,j,2,4,j%3*2+7,snow,0,7) end
+    local lights={}
+    local hues={rgb(255,77,77),gold,rgb(89,238,191),rgb(127,205,255)}
+    for j=0,7 do
+        local x,y=18+31*j,7+math.sin(j*math.pi/7)*6
+        if j<7 then soft(panel,x+2,y,32,1,rgb(96,106,92),math.cos(j*.46)*4,6) end
+        soft(panel,x+2,y,2,4,rgb(121,107,87),0,6)
+        local c=hues[1+j%4]
+        local glow=soft(panel,x-4,y-1,14,14,c,0,7)
+        glow.BackgroundTransparency=.84
+        soft(panel,x,y+3,6,7,c,0,7)
+        soft(panel,x+1,y+4,2,2,snow,0,7)
+        lights[j+1]=glow
+    end
+    title.Position=px(19,13)
+    close.Position=px(211,13)
+    local flakes={}
+    for j=1,20 do
+        local size=2+j%3
+        local f=soft(panel,0,0,size,size,snow,0,8)
+        f.BackgroundTransparency=.28+.11*(j%5)
+        flakes[j]=f
+    end
+    local last=0
+    on(run.Heartbeat,function()
+        local t=os.clock()
+        if not panel.Visible or t-last<.045 then return end
+        last=t
+        for j,g in ipairs(lights) do g.BackgroundTransparency=.80+.14*math.sin(2.5*t+j*.81) end
+        local h=panel.Size.Y.Offset
+        for j,f in ipairs(flakes) do
+            local y=(j*53+t*(9+j%6*4))%(h-47)
+            local x=j%2==0 and 5 or 250
+            f.Position=px(x+2.3*math.sin(t*.87+j*13),22+y)
+        end
+    end)
 end
 local saveProfile=function() end
 local buttonX,buttonY
@@ -229,17 +300,17 @@ local function group(content)
     -- Leave the header and tabs outside the scrolling area. The 234px rows
     -- retain their original dimensions, with a separate gutter for the thumb.
     return make("ScrollingFrame",panel,{BackgroundTransparency=1,BorderSizePixel=0,
-        Position=px(12,49),Size=px(241,135),CanvasSize=px(0,content or 0),
+        Position=px(12,49),Size=px(241,222),CanvasSize=px(0,content or 0),
         ScrollingDirection=Enum.ScrollingDirection.Y,ScrollBarThickness=3,
         ScrollBarImageColor3=orange,ScrollBarImageTransparency=.22,
         ElasticBehavior=Enum.ElasticBehavior.Never,ClipsDescendants=true,
         Active=true,Visible=false})
 end
 local home=group(222)
-local visuals=group(222)
+local visuals=group(267)
 local effects=group(267)
-local more=group(222)
-local style=group(263)
+local more=group(267)
+local style=group(308)
 local refreshers,widgets={},{}
 local function toggle(key)
     opt[key]=not opt[key]
@@ -253,7 +324,8 @@ local function toggle(key)
     refreshers[key]()
     saveProfile()
 end
-local fx={}
+local fx={defaults={}}
+for k,v in pairs(opt) do fx.defaults[k]=v end
 local menu=home
 local current=home
 home.Visible=true
@@ -264,9 +336,9 @@ local function view(page,name,height)
     title.Text=name
     close.Text=page==menu and "×" or "‹"
     local main=page==menu
-    local h=main and 236 or math.min(246,height)
+    local h=main and (page==effects and 367 or 322) or math.min(322,height)
     panel.Size=px(258,h)
-    page.Size=px(241,main and 135 or h-57)
+    page.Size=px(241,main and h-100 or h-57)
     for tab,bar in pairs(nav) do bar.Visible=main and tab==page end
     layout()
     page.Position=px(12,54)
@@ -275,7 +347,7 @@ local function view(page,name,height)
     saveProfile()
 end
 on(close.Activated,function()
-    if current==menu then openMenu(false) else view(menu,"Monday",236) end
+    if current==menu then openMenu(false) else view(menu,"Monday",322) end
 end)
 local function switch(parent,y,name,key,main)
     local row=tile(parent,0,y,234,40,slate)
@@ -324,6 +396,7 @@ local function slider(parent,y,r)
         saveProfile(true)
     end
     refresh()
+    refreshers[key]=refresh
     local touch=text(row,"",0,20,234,36,12,true)
     on(touch.InputBegan,function(i)
         local mouse=i.UserInputType==Enum.UserInputType.MouseButton1
@@ -365,6 +438,7 @@ local function options(parent,y,key,names)
             b.BackgroundTransparency=selected and 0 or 1
         end
     end
+    refreshers[key]=refresh
     local w=226/#names
     for i,name in ipairs(names) do
         local b=text(row,name,4+(i-1)*w,4,w,32,13,true)
@@ -375,7 +449,7 @@ local function options(parent,y,key,names)
     refresh()
 end
 for _,tab in ipairs({home,visuals,effects,more,style}) do
-    local bar=make("Frame",panel,{Position=px(12,190),Size=px(234,34),
+    local bar=make("Frame",panel,{Position=px(12,tab==effects and 321 or 276),Size=px(234,34),
         BackgroundTransparency=1,Visible=false})
     nav[tab]=bar
     for i,entry in ipairs({{home,"Play"},{visuals,"Visuals"},{effects,"FX"},{more,"More"},{style,"Style"}}) do
@@ -383,7 +457,7 @@ for _,tab in ipairs({home,visuals,effects,more,style}) do
         btn.BackgroundTransparency=0
         btn.BackgroundColor3=tab==entry[1] and gold or slate
         btn.TextColor3=tab==entry[1] and ink or white
-        on(btn.Activated,function() menu=entry[1] view(menu,"Monday",236) end)
+        on(btn.Activated,function() menu=entry[1] view(menu,"Monday",322) end)
     end
 end
 local palette={Orange=orange,Mint=rgb(110,239,201),Red=rgb(255,76,85),Blue=rgb(87,174,255),Gold=gold,
@@ -395,6 +469,7 @@ local function swatches(parent,y,caption,key)
     local function refresh()
         for name,ring in pairs(rings) do ring.Enabled=opt[key]==name end
     end
+    refreshers[key]=refresh
     for i,name in ipairs({"Gold","Orange","Mint","Red","Blue","Pink","White"}) do
         local b=text(row,"",78+(i-1)*22,4,22,34,12,true)
         local dot=tile(b,3,9,16,16,palette[name])
@@ -418,7 +493,7 @@ local pages={
     {"BunnyHop","hop",{{"Per jump","gain",1,12,.5},{"Speed limit","cap",16,65,1},
         {"Chain window","window",.1,.6,.05," s"}}},
     {"Strafe","strafe",{{"Extra speed","boost",1,45,1," st/s"}}},
-    {"Sky Shaders","sky",{{"Style","theme",{"Sunset","Dusk","Polar","Rose"}},{"Bloom","glow",0,100,1,"%"},{"Contrast","contrast",0,35,1,"%"},
+    {"Sky Shaders","sky",{{"Style","theme",{"Sunset","Aurora","Frost Moon","Winter Dawn","Dusk","Polar","Rose"}},{"Bloom","glow",0,100,1,"%"},{"Contrast","contrast",0,35,1,"%"},
         {"Custom time","customTime"},{"Time of day","clock",0,23.75,.25," h"}}},
     {"Fog","fog",{{"Color","mist",{"Ice","Lilac","Gold"}},{"Density","density",0,65,1,"%"},{"Haze","haze",0,6,.1}}},
     {"BoxESP","esp",{{"Visible","openColor","palette"},{"Behind wall","wallColor","palette"},
@@ -479,7 +554,13 @@ local pages={
     {"Skin","skin",{{"Character","skinName",{"Котокрол","Big Floppa","Maxwell","Doge","Cheems","Bingus",
         "OIIA Cat","Pop Cat","Keyboard Cat","Grumpy Cat","Jinx","Smudge","Walter","Gabe",
         "Pedro","Moo Deng","Pesto","Niko","Capybara","Punch"}},
-        {"Collar","skinAccent",{"Off","Gold","Ice","Rose"}},{"Tail","skinTail"},{"Turn preview","skinSpin"}}}
+        {"Collar","skinAccent",{"Off","Gold","Ice","Rose"}},{"Tail","skinTail"},{"Turn preview","skinSpin"}}},
+    {"Atmosphere","atmosphere",{{"Snow","snowfall",{"Off","Soft","Flurry","Storm"}},
+        {"Density","snowRate",10,180,5,"%"},{"Wind","wind",-12,12,.5},
+        {"Ice crystals","ice"},{"Crystal patches","crystals",4,32,1},{"Frost edges","frost",0,100,1,"%"}}},
+    {"Hats","hats",{{"Design","hatShape",{"Santa","Beanie","Elf"}},
+        {"Trim","hatColor","palette"},{"Size","hatSize",60,155,5,"%"},
+        {"Height","hatLift",-.6,1,.05},{"Show on","hatWho",{"Self","All","Others"}}}}
 }
 pages[20][3][2][3]=pages[20][3][1][3]
 local binds={}
@@ -594,7 +675,7 @@ local function installProfile()
     return function(views)
         local page=best and views[best.page]
         if page and page.tab==menu then view(page.frame,best.page,page.height)
-        else view(menu,"Monday",236) end
+        else view(menu,"Monday",322) end
         ready=true
         if not best or not best.colorRevision then saveProfile() end
     end
@@ -618,6 +699,10 @@ local function cycle(parent,y,key,names)
     on(left.Activated,function() change(-1) end)
     on(right.Activated,function() change(1) end)
     on(value.Activated,function() change(1) end)
+    refreshers[key]=function()
+        for j,n in ipairs(names) do if n==opt[key] then index=j break end end
+        change(0)
+    end
     change(0)
 end
 fx.pickers={}
@@ -663,7 +748,7 @@ local function handPicker(parent,y,compact)
     on(back.Activated,function()update(-1)end)
     on(nextItem.Activated,function()update(1)end)
     on(label.Activated,function()update(1)end)
-    local picker={viewport=viewport,camera=camera}
+    local picker={viewport=viewport,camera=camera,refresh=function() update(0) end}
     function picker.read()
         if label.Text~=opt[slot] then update(0) end
         return opt[slot]
@@ -672,14 +757,23 @@ local function handPicker(parent,y,compact)
     update(0)
     return y+height+5
 end
-handPicker(style,135,true)
+handPicker(style,180,true)
 local preview,info,sample
 local fxStatus
 for i,def in ipairs(pages) do
     local isLag=def[2]=="fakeLag"
     local isTrace=def[2]=="tracers"
-    local tab=(isLag or isTrace) and effects or i>=19 and style or i<=5 and home or (i<=10 and visuals or i<=14 and effects or more)
-    local row=switch(tab,(def[2]=="skin" and 2 or isTrace and 5 or isLag and 4 or i>=19 and i-19 or i>=15 and i-15 or (i-1)%5)*45,def[1],def[2],true)
+    local tab,slot
+    if def[2]=="atmosphere" then tab,slot=visuals,0
+    elseif def[2]=="hats" then tab,slot=style,3
+    elseif def[2]=="skin" then tab,slot=style,2
+    elseif isLag or isTrace then tab,slot=effects,isLag and 4 or 5
+    elseif i>=19 then tab,slot=style,i-19
+    elseif i>=15 then tab,slot=more,i-14
+    elseif i>=11 then tab,slot=effects,i-11
+    elseif i>=6 then tab,slot=visuals,i-5
+    else tab,slot=home,i-1 end
+    local row=switch(tab,slot*45,def[1],def[2],true)
     local gear=text(row,"⚙",193,3,34,34,20,true)
     gear.BackgroundColor3=ink
     gear.BackgroundTransparency=.35
@@ -723,6 +817,12 @@ for i,def in ipairs(pages) do
         on(preview.Activated,function() playSound(true) end)
         y=y+67
     end
+    if def[2]=="hats" then
+        local note=text(page,"Self view requires Third Person",0,y,234,22,12)
+        note.TextXAlignment=Enum.TextXAlignment.Center
+        note.TextColor3=muted
+        y=y+25
+    end
     if def[2]=="killFX" then
         fxStatus=text(page,"",4,y,226,20,11)
         fxStatus.TextColor3=muted
@@ -741,11 +841,235 @@ for i,def in ipairs(pages) do
     views[def[1]]={frame=page,height=y+59,tab=tab}
     on(gear.Activated,function() view(page,def[1],y+59) end)
 end
+-- MON3 is data only. Names, local paths, UI location and IDs stay on the device.
+do
+    local json=game:GetService("HttpService")
+    local rules,modules={},{}
+    for _,def in ipairs(pages) do
+        modules[def[2]]=true
+        for _,r in ipairs(def[3]) do rules[r[2]]=r end
+    end
+    local function finite(n) return type(n)=="number" and n==n and math.abs(n)<math.huge end
+    local function checked(k,v)
+        local base,r=fx.defaults[k],rules[k]
+        assert(base~=nil and type(v)==type(base))
+        if type(base)=="boolean" then return v end
+        assert(r)
+        if type(base)=="number" then
+            assert(finite(v) and v>=r[3]-.00001 and v<=r[4]+.00001)
+            local q=r[3]+math.floor((v-r[3])/r[5]+.5)*r[5]
+            return math.clamp(q,r[3],r[4])
+        end
+        if r[3]=="palette" and palette[v] then return v end
+        if type(r[3])=="table" then
+            for _,choice in ipairs(r[3]) do if choice==v then return v end end
+        end
+        error("unknown choice")
+    end
+    local function exportCode()
+        local options={}
+        for k,base in pairs(fx.defaults) do
+            if opt[k]~=base then options[k]=opt[k] end
+        end
+        return "MON3:"..json:JSONEncode({o=options,b=binds})
+    end
+    local function decode(code)
+        assert(type(code)=="string" and #code<=12288 and code:sub(1,5)=="MON3:")
+        local data=json:JSONDecode(code:sub(6))
+        assert(type(data)=="table" and type(data.o)=="table" and type(data.b)=="table")
+        for k in pairs(data) do assert(k=="o" or k=="b") end
+        local options,buttons,used,count={},{},{},0
+        for k,v in pairs(fx.defaults) do options[k]=v end
+        for k,v in pairs(data.o) do options[k]=checked(k,v) end
+        if options.dynamic or options.skin then options.third=true end
+        for k,b in pairs(data.b) do
+            assert(modules[k] and type(b)=="table" and finite(b.x) and finite(b.y) and finite(b.size))
+            assert(b.x>=0 and b.x<=1 and b.y>=0 and b.y<=1 and b.size>=64 and b.size<=176)
+            local key=b.code
+            if key~=nil then
+                assert(type(key)=="string" and #key<=24 and key:match("^[%w_]+$") and not used[key])
+                assert(key~="RightShift" and key~="Unknown" and Enum.KeyCode[key])
+                used[key]=true
+            end
+            buttons[k]={x=b.x,y=b.y,size=math.floor(b.size+.5),code=key}
+        end
+        for k in pairs(modules) do if options[k] then count=count+1 end end
+        return options,buttons,count
+    end
+    local function apply(options,buttons)
+        endSlide()
+        for k,v in pairs(options) do opt[k]=v end
+        for k in pairs(binds) do binds[k]=nil end
+        for k,b in pairs(buttons) do binds[k]=b end
+        for _,f in pairs(refreshers) do f() end
+        for _,picker in pairs(fx.pickers) do picker.refresh() end
+        if fx.bindRefresh then fx.bindRefresh() end
+        saveProfile()
+    end
+    local disk=type(readfile)=="function" and type(writefile)=="function"
+    local prefix="MondaySet_"..tostring(cfg.place).."_"..tostring(me.UserId).."_"
+    local slots,index,loaded={},1,{}
+    local function cleanName(name)
+        assert(type(name)=="string")
+        name=name:gsub("%c"," "):match("^%s*(.-)%s*$")
+        local n=utf8.len(name)
+        assert(n and n<=22)
+        return name
+    end
+    local function path(i,side) return prefix..i.."_"..side..".json" end
+    local function fetch(i,side)
+        local raw=readfile(path(i,side))
+        assert(type(raw)=="string" and #raw<32768)
+        local t=json:JSONDecode(raw)
+        assert(type(t)=="table" and finite(t.rev) and t.rev>0 and t.rev<1e12 and t.rev%1==0)
+        local name=cleanName(t.name)
+        if t.code~="" then decode(t.code) end
+        return {name=name,code=t.code,rev=t.rev,side=side}
+    end
+    local function read(i)
+        if disk and not loaded[i] then
+            for side=1,2 do
+                local ok,t=pcall(fetch,i,side)
+                if ok and (not slots[i] or t.rev>slots[i].rev) then slots[i]=t end
+            end
+        end
+        loaded[i]=true
+        local t=slots[i]
+        if t and t.code~="" then return t end
+    end
+    local function write(i,name,code)
+        if code~="" then decode(code) end
+        local last=slots[i]
+        local side=last and last.side==1 and 2 or 1
+        local t={name=name,code=code,rev=last and last.rev+1 or 1,side=side}
+        if disk then
+            writefile(path(i,side),json:JSONEncode(t))
+            local check=fetch(i,side)
+            assert(check.rev==t.rev and check.code==code and check.name==name)
+        end
+        slots[i]=t
+    end
+    local page=group(264)
+    views.Configs={frame=page,height=321,tab=more}
+    local function btn(p,label,x,y,w,accent)
+        local b=text(p,label,x,y,w,34,13,true)
+        b.BackgroundTransparency=0
+        b.BackgroundColor3=accent and gold or slate
+        b.TextColor3=accent and ink or white
+        return b
+    end
+    local entry=btn(more,"Configs     /     Save  &  Share",0,0,234,true)
+    entry.Size=px(234,40)
+    local function field(y,h,hint)
+        local b=make("TextBox",page,{Position=px(0,y),Size=px(234,h),BackgroundColor3=slate,
+            BorderSizePixel=0,TextColor3=white,Font=Enum.Font.GothamMedium,TextSize=13,
+            Text="",PlaceholderText=hint,PlaceholderColor3=muted,ClearTextOnFocus=false,
+            TextTruncate=Enum.TextTruncate.AtEnd,MultiLine=false},.45)
+        make("UIPadding",b,{PaddingLeft=UDim.new(.04,0),PaddingRight=UDim.new(.04,0)})
+        return b
+    end
+    local prev=btn(page,"‹",0,0,36)
+    local titleSlot=text(page,"",40,0,154,34,13)
+    titleSlot.TextXAlignment=Enum.TextXAlignment.Center
+    titleSlot.TextColor3=gold
+    local nextBtn=btn(page,"›",198,0,36)
+    local name=field(39,35,"Config name")
+    local save=btn(page,"Save",0,79,76,true)
+    local load=btn(page,"Load",80,79,73)
+    local delete=btn(page,"Delete",157,79,77)
+    delete.TextColor3=rgb(255,148,130)
+    local status=text(page,"",0,116,234,28,12)
+    status.TextXAlignment=Enum.TextXAlignment.Center
+    local code=field(147,38,"Paste MON3 code here")
+    local copy=btn(page,"Export",0,190,114)
+    local paste=btn(page,"Import",120,190,114,true)
+    local hint=text(page,"Includes settings and binds",0,228,234,28,12)
+    hint.TextXAlignment=Enum.TextXAlignment.Center
+    hint.TextColor3=muted
+    local pending,untilTime,busy
+    local function say(s,bad)
+        status.Text=s
+        status.TextColor3=bad and rgb(255,151,125) or gold
+    end
+    local function confirm(key,msg)
+        local t=os.clock()
+        if pending==key and untilTime>t then pending=nil return true end
+        pending,untilTime=key,t+6
+        say(msg)
+        return false
+    end
+    local function selectSlot(step)
+        pending=nil
+        index=(index-1+step)%12+1
+        local t=read(index)
+        titleSlot.Text=string.format("Slot %02d / 12   ·   %s",index,t and "Saved" or "Empty")
+        name.Text=t and t.name or ""
+        say(disk and "Local presets" or "Session only • export to keep")
+    end
+    local function click(b,f)
+        on(b.Activated,function()
+            if busy then return end
+            busy=true
+            local ok=pcall(f)
+            busy=false
+            if not ok then pending=nil say("Check code or storage",true) end
+        end)
+    end
+    click(entry,function() selectSlot(0) view(page,"Configs",321) end)
+    click(prev,function() selectSlot(-1) end)
+    click(nextBtn,function() selectSlot(1) end)
+    click(save,function()
+        local ok,label=pcall(cleanName,name.Text)
+        if not ok then pending=nil say("Use up to 22 characters",true) return end
+        if label=="" then label="Preset "..index end
+        if read(index) and not confirm("save"..index..label,"Tap Save again to replace") then return end
+        write(index,label,exportCode())
+        selectSlot(0)
+        say(disk and "Saved locally" or "Saved for this session")
+    end)
+    click(delete,function()
+        if not read(index) then pending=nil say("Slot is empty",true) return end
+        if not confirm("delete"..index,"Tap Delete again to clear") then return end
+        write(index,"","")
+        selectSlot(0)
+        say("Slot cleared")
+    end)
+    click(load,function()
+        pending=nil
+        local t=read(index)
+        if not t then say("Slot is empty",true) return end
+        apply(decode(t.code))
+        say("Loaded")
+    end)
+    click(copy,function()
+        pending=nil
+        local value=exportCode()
+        code.Text=value
+        local ok=type(setclipboard)=="function" and pcall(setclipboard,value)
+        if ok then say("Current config copied")
+        else
+            say("Select all and copy the code")
+            code:CaptureFocus()
+            code.CursorPosition=utf8.len(value)+1
+            code.SelectionStart=1
+        end
+    end)
+    click(paste,function()
+        assert(#code.Text<=12300)
+        local value=code.Text:match("^%s*(.-)%s*$")
+        local options,buttons,count=decode(value)
+        if not confirm(value,count.." enabled • tap Import again") then return end
+        apply(options,buttons)
+        say("Imported • Save to keep a slot")
+    end)
+    on(page:GetPropertyChangedSignal("Visible"),function() if not page.Visible then pending=nil end end)
+    selectSlot(0)
+end
 finishProfile(views)
 -- Bind positions are fractions of the usable area after subtracting the button size.
 do
     local buttons,selected,holding,waiting={},1,nil,false
-    local open=text(more,"Edit binds",0,180,234,40,14,true)
+    local open=text(more,"Edit binds",0,225,234,40,14,true)
     open.BackgroundTransparency=0
     open.BackgroundColor3=gold
     open.TextColor3=ink
@@ -918,6 +1242,7 @@ do
         focus(selected)
         openMenu(true)
     end)
+    fx.bindRefresh=refresh
     refresh()
 end
 
@@ -1059,6 +1384,9 @@ end
 -- Jump chains only add horizontal speed. Never alter WalkSpeed or jump height.
 local lighting=game:GetService("Lighting")
 local skies={
+    Aurora={23.1,rgb(197,234,255),rgb(116,151,202)},
+    ["Frost Moon"]={.7,rgb(213,225,255),rgb(116,127,187)},
+    ["Winter Dawn"]={6.63,rgb(255,233,231),rgb(176,177,220)},
     Sunset={17.45,rgb(255,222,158),rgb(191,127,64)},
     Dusk={18.15,rgb(255,212,196),rgb(135,113,167)},
     Polar={14,rgb(203,238,255),rgb(120,157,193)},
@@ -1144,11 +1472,12 @@ local function updateWorld()
     worldState.sun.Intensity=opt.rays/100
     worldState.sun.Enabled=opt.rays>0
     local cam=workspace.CurrentCamera
-    if weather and (weather.mode~=opt.weather or weather.part.Parent~=cam) then
+    local takeover=opt.atmosphere and opt.snowfall~="Off"
+    if weather and (takeover or weather.mode~=opt.weather or weather.part.Parent~=cam) then
         weather.part:Destroy()
         weather=nil
     end
-    if opt.weather=="Off" or not cam then return end
+    if takeover or opt.weather=="Off" or not cam then return end
     local ember=opt.weather=="Ash"
     local snow=opt.weather=="Snow"
     if not weather then
@@ -2686,6 +3015,350 @@ do
         detach()
     end
 end
+-- Local winter scenery. No map surfaces, avatar joints or physics flags are edited.
+do
+    local V,N,A=Vector3.new,CFrame.new,CFrame.Angles
+    local pi,sin,cos=math.pi,math.sin,math.cos
+    local snow=rgb(246,252,255)
+    local cold=rgb(142,217,255)
+    local function remove(p) if p then p:Destroy() end end
+    local function part(parent,cf,size,tint,material,alpha,kind)
+        return make(kind or "Part",parent,{Name="Frost",CFrame=cf,Size=size,Color=tint,
+            Anchored=true,CanCollide=false,CanQuery=false,CanTouch=false,CastShadow=false,
+            Material=material or Enum.Material.SmoothPlastic,Transparency=alpha or 0})
+    end
+    local function ball(parent,cf,w,h,d,c)
+        local p=part(parent,cf,V(w,h,d),c)
+        make("SpecialMesh",p,{MeshType=Enum.MeshType.Sphere,Scale=V(1,1,1)})
+        return p
+    end
+    local lightSky
+    local function clearSky()
+        local s=lightSky
+        if not s then return end
+        lightSky=nil
+        remove(s.root)
+        if s.own then remove(s.sky)
+        elseif s.sky.Parent==lighting then
+            s.sky.StarCount=s.stars
+            s.sky.MoonAngularSize=s.moon
+            s.sky.CelestialBodiesShown=s.bodies
+        end
+    end
+    local function heavens(cam,t)
+        local theme=opt.sky and opt.theme
+        if not cam or not (theme=="Aurora" or theme=="Frost Moon" or theme=="Winter Dawn") then
+            clearSky() return
+        end
+        local s=lightSky
+        if s and (s.theme~=theme or s.sky.Parent~=lighting or s.cam~=cam) then clearSky() s=nil end
+        if not s then
+            local prior=lighting:FindFirstChildOfClass("Sky")
+            local sky=prior or make("Sky",lighting,{Name="WinterSky"})
+            s={sky=sky,theme=theme,cam=cam,own=not prior,stars=sky.StarCount,moon=sky.MoonAngularSize,
+                bodies=sky.CelestialBodiesShown,points={},last=-1}
+            lightSky=s
+            sky.StarCount=theme=="Frost Moon" and 4600 or 2850
+            sky.MoonAngularSize=theme=="Frost Moon" and 28 or 17
+            sky.CelestialBodiesShown=true
+            if theme=="Frost Moon" then return end
+            s.root=part(cam,N(cam.CFrame.Position),V(1,1,1),snow,nil,1)
+            local dawn=theme=="Winter Dawn"
+            local colors=dawn and {rgb(255,128,115),rgb(255,190,102),rgb(231,146,255)}
+                or {rgb(60,253,186),rgb(94,201,255),rgb(164,119,255)}
+            local n=26
+            local function color(j)
+                local k=(j%n)*3/n
+                local i=math.floor(k)
+                return colors[1+i]:Lerp(colors[1+(i+1)%3],k-i)
+            end
+            for j=1,n do s.points[j]=make("Attachment",s.root,{}) end
+            for j=1,n do
+                for layer=1,3 do
+                    local width=layer==1 and 115 or layer==2 and 62 or 21
+                    local opacity=layer==1 and .055 or layer==2 and .085 or .133
+                    local function alpha(i)
+                        local u=i*2*pi/n
+                        return 1-opacity*(.87+.24*sin(5*u)+.13*cos(9*u))
+                    end
+                    make("Beam",s.root,{Attachment0=s.points[j],Attachment1=s.points[j%n+1],
+                        Width0=width,Width1=width,FaceCamera=true,Segments=5,CurveSize0=29,CurveSize1=29,LightEmission=.95,LightInfluence=0,
+                        Color=ColorSequence.new(color(j-1),color(j)),Transparency=NumberSequence.new(alpha(j-1),alpha(j%n))})
+                end
+            end
+        end
+        if not s.root then return end
+        s.root.CFrame=N(cam.CFrame.Position)
+        if t-s.last<.06 then return end
+        s.last=t
+        for j,a in ipairs(s.points) do
+            local phase=j*2*pi/#s.points
+            local r=345+32*sin(phase*4+t*.18)
+            local y=198+43*sin(phase*3+t*.34)+18*cos(phase*5-t*.47)
+            local slope=(129*cos(phase*3+t*.34)-90*sin(phase*5-t*.47))/r
+            a.CFrame=N(cos(phase)*r,y,sin(phase)*r)*A(0,-phase-pi*.5,0)*A(0,0,math.atan(slope))
+        end
+    end
+
+    local snowfall
+    local function clearSnow()
+        if snowfall then remove(snowfall.root) snowfall=nil end
+    end
+    local function blizzard(cam,t)
+        local mode=opt.snowfall
+        if not cam or not opt.atmosphere or mode=="Off" then clearSnow() return end
+        local s=snowfall
+        if s and (s.cam~=cam or s.mode~=mode) then clearSnow() s=nil end
+        if not s then
+            local root=make("Folder",cam,{Name="December"})
+            s={cam=cam,root=root,mode=mode,layers={},last=-1}
+            snowfall=s
+            local scale=mode=="Soft" and .58 or mode=="Storm" and 1.54 or 1
+            for j=1,3 do
+                local span=({26,54,66})[j]
+                local p=part(root,N(cam.CFrame.Position),V(span,2,span),snow,nil,1)
+                local haze=j==3
+                local speed=({4.5,7.5,2.8})[j]*(mode=="Storm" and 1.5 or 1)
+                local size=({.165,.29,6.5})[j]
+                local alpha=haze and .944 or j==1 and .12 or .34
+                local emitter=make("ParticleEmitter",p,{
+                    Texture=haze and "rbxasset://textures/particles/smoke_main.dds" or "rbxasset://textures/particles/sparkles_main.dds",
+                    EmissionDirection=Enum.NormalId.Bottom,Rate=0,
+                    Speed=NumberRange.new(speed*.8,speed*1.25),Lifetime=NumberRange.new(4.5,6),
+                    LightEmission=haze and .07 or .45,LightInfluence=.12,
+                    Rotation=NumberRange.new(-180,180),RotSpeed=NumberRange.new(-55,55),
+                    SpreadAngle=Vector2.new(13,13),Color=ColorSequence.new(snow,cold),
+                    Size=NumberSequence.new(size),Transparency=NumberSequence.new({
+                        NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(.13,alpha),
+                        NumberSequenceKeypoint.new(.72,alpha),NumberSequenceKeypoint.new(1,1)})})
+                s.layers[j]={p=p,e=emitter,rate=({44,112,6})[j]*scale}
+            end
+        end
+        if t-s.last<.05 then return end
+        s.last=t
+        local gust=opt.wind*(.82+.26*sin(t*.87)+.13*cos(t*1.9))
+        local cf=cam.CFrame
+        local ahead=cf.LookVector
+        for j,l in ipairs(s.layers) do
+            local distance=j==1 and 5 or 12
+            local h=j==1 and 10 or j==2 and 17 or 5
+            l.p.CFrame=N(cf.Position+V(ahead.X*distance-gust,h,ahead.Z*distance))
+            l.e.Acceleration=V(gust*.56,0,.64*sin(.7*t+j))
+            l.e.Rate=math.min(190,l.rate*opt.snowRate/100)
+        end
+    end
+
+    local rim,rimStrength
+    local branches,edges={},{}
+    local function clearRim()
+        remove(rim)
+        rim,rimStrength=nil,nil
+        branches,edges={},{}
+    end
+    local function frost()
+        if not opt.atmosphere or opt.frost==0 then clearRim() return end
+        if rimStrength==opt.frost then return end
+        rimStrength=opt.frost
+        local amount=opt.frost*.01
+        if rim then
+            for _,q in ipairs(branches) do q.BackgroundTransparency=1-.84*amount end
+            for _,q in ipairs(edges) do q.BackgroundTransparency=1-.52*amount end
+            return
+        end
+        rim=make("Frame",gui,{Name="Hoarfrost",Size=UDim2.fromScale(1,1),
+            BackgroundTransparency=1,ClipsDescendants=true,ZIndex=1})
+
+        for i=0,3 do
+            local horizontal=i%2==0
+            local edge=make("Frame",rim,{BorderSizePixel=0,BackgroundColor3=cold,
+                Size=UDim2.fromScale(horizontal and 1 or .09,horizontal and .16 or 1),
+                Position=UDim2.fromScale(i==1 and .91 or 0,i==2 and .84 or 0),
+                BackgroundTransparency=1-amount*.52})
+            edges[#edges+1]=edge
+            make("UIGradient",edge,{Rotation=(i+1)*90%360,Transparency=NumberSequence.new(0,1)})
+        end
+        local function branch(x,y,sx,sy,ax,ay,bx,by,w)
+            local dx,dy=sx*(bx-ax),sy*(by-ay)
+            local b=tile(rim,0,0,math.sqrt(dx*dx+dy*dy)+1,w,snow)
+            branches[#branches+1]=b
+            b.AnchorPoint=mid
+            b.Position=UDim2.new(x,sx*(ax+bx)/2,y,sy*(ay+by)/2)
+            b.Rotation=math.deg(math.atan2(dy,dx))
+            b.BackgroundTransparency=1-.84*amount
+        end
+        for x=0,1 do for y=0,1 do
+            local sx,sy=1-2*x,1-2*y
+            for j=1,3 do
+                local a=j*.34+.12
+                local len=j==2 and 86 or 65
+                local dx,dy=len*cos(a),len*sin(a)
+                branch(x,y,sx,sy,0,0,dx,dy,2)
+                for k=1,4 do
+                    local z=.16*k
+                    for sign=-1,1,2 do
+                        local l=(1-z)*len*.43
+                        branch(x,y,sx,sy,z*dx,z*dy,z*dx+l*cos(a+sign*.76),z*dy+l*sin(a+sign*.76),1.35)
+                    end
+                end
+            end
+        end end
+    end
+
+    local garden
+    local function clearIce() if garden then remove(garden.root) garden=nil end end
+    local function ice(cam,t)
+        if not cam or not opt.atmosphere or not opt.ice then clearIce() return end
+        if garden and garden.cam~=cam then clearIce() end
+        if garden and garden.count~=opt.crystals then
+            for i=opt.crystals+1,garden.count do
+                if garden.patches[i] then
+                    remove(garden.patches[i].model)
+                    garden.patches[i]=nil
+                end
+            end
+            garden.count=opt.crystals
+        end
+        if not garden then
+            garden={cam=cam,count=opt.crystals,root=make("Folder",cam,{Name="IceGarden"}),patches={},last=-1,cursor=0}
+        end
+        local g=garden
+        if t-g.last<.115 then return end
+        g.last=t
+        local pos=cam.CFrame.Position
+        local excluded={cam}
+        for _,pl in ipairs(players:GetPlayers()) do if pl.Character then table.insert(excluded,pl.Character) end end
+        local params=RaycastParams.new()
+        params.FilterType=Enum.RaycastFilterType.Exclude
+        params.FilterDescendantsInstances=excluded
+        params.RespectCanCollide=true
+        for _=1,3 do
+            local i=g.cursor%g.count+1
+            g.cursor=i
+            local slot=g.patches[i]
+            if slot and (not slot.floor.Parent or (slot.pos-pos).Magnitude>54 or (slot.pos-pos).Magnitude<5) then
+                remove(slot.model)
+                g.patches[i]=nil
+                slot=nil
+            end
+            if not slot then
+                local phi=i*2.39996+math.floor(t/6)*.35
+                local r=11+(i*17%31)
+                local hit=workspace:Raycast(pos+V(cos(phi)*r,3,sin(phi)*r),V(0,-25,0),params)
+                if hit and hit.Normal.Y>.94 and hit.Instance:IsA("BasePart") and hit.Instance.Anchored then
+                    local model=make("Model",g.root,{Name="Glacier"})
+                    g.patches[i]={pos=hit.Position,model=model,floor=hit.Instance}
+                    local base=N(hit.Position)*A(0,phi,0)
+                    local sz=.55+(i*11%9)*.075
+                    local frostPatch=ball(model,base,2.25*sz,.105,1.45*sz,cold)
+                    frostPatch.Material=Enum.Material.Ice
+                    frostPatch.Transparency=.32
+                    for j=-1,1 do
+                        local h=sz*(j==0 and 1.44 or .9+.17*j)
+                        local stem=base*N(j*sz*.36,0,j*.15)*A(.12*j,.46*j,-.34*j)
+                        part(model,stem*N(0,h*.44,0),V(.32*sz,h,.4*sz),j==0 and snow or cold,Enum.Material.Ice,.23,"WedgePart")
+                        part(model,stem*N(.075*sz,h*.35,-.045),V(.08*sz,h*.76,.15*sz),cold,Enum.Material.Neon,.43,"WedgePart")
+                    end
+                end
+            end
+        end
+    end
+    -- Hats have their own Style toggle. Only the local hat follows Third Person.
+    local hats={}
+    local function dropHat(pl)
+        local hat=hats[pl]
+        if hat then remove(hat.model) hats[pl]=nil end
+    end
+    local function clearHats() for pl in pairs(hats) do dropHat(pl) end end
+    local function dress(pl,head,cam,skin)
+        local model=make("Model",nil,{Name="WinterHat"})
+        local h={model=model,head=head,shape=opt.hatShape,color=opt.hatColor,size=opt.hatSize,skin=skin,parts={}}
+        hats[pl]=h
+        local c=palette[h.color] or orange
+        local scale=opt.hatSize/100*(skin and 1.24 or 1)
+        local function puff(x,y,z,w,d,l,tint,tilt)
+            local p=ball(model,N(x*scale,y*scale,z*scale)*A(0,0,tilt or 0),w*scale,d*scale,l*scale,tint)
+            h.parts[#h.parts+1]=p
+        end
+        if h.shape=="Beanie" then
+            puff(0,.26,0,1.68,1.29,1.54,c)
+            puff(0,.99,0,.46,.44,.46,snow)
+            puff(0,.42,0,1.68,.18,1.53,c:Lerp(snow,.35))
+        elseif h.shape=="Elf" then
+            for i=0,6 do
+                local z=i/6
+                local w=1.67-1.36*z
+                puff(-.53*z*z,.2+1.13*z,0,w,.55-z*.26,w*.91,i%2==0 and c or snow,z*.56)
+            end
+            puff(-.66,1.52,0,.34,.34,.34,gold)
+        else
+            puff(0,.238,0,1.67,.964,1.47,c)
+            puff(.14,.553,0,1.25,.787,1.14,c,.3)
+            puff(.48,.742,0,1.104,.52,.74,c,-.13)
+            puff(.856,.514,.038,.474,.799,.552,c,.42)
+            puff(.986,.186,.057,.517,.52,.52,snow)
+        end
+        puff(0,.027,0,1.83,.42,1.63,snow)
+        for j=1,9 do
+            local a=j*pi*2/9
+            puff(.716*sin(a),.016,.629*cos(a),.426,.4,.416,snow)
+        end
+        model.WorldPivot=N()
+        model.Parent=cam
+        return h
+    end
+    local function headwear(cam)
+        if not cam or not opt.hats then clearHats() return end
+        local keep={}
+        local pos=cam.CFrame.Position
+        for _,pl in ipairs(players:GetPlayers()) do
+            local self=pl==me
+            local show=self and opt.third and opt.hatWho~="Others" and savedCam==cam and shoulder.fade<.99
+                or not self and opt.hatWho~="Self"
+            local head=show and pl.Character and pl.Character:FindFirstChild("Head")
+            if head and head:IsA("BasePart") and (self or (head.Position-pos).Magnitude<=140 and head.Transparency<1 and head.LocalTransparencyModifier<1) then
+                local h=hats[pl]
+                local skin=self and opt.skin and opt.skinName or false
+                if h and (h.head~=head or h.shape~=opt.hatShape or h.size~=opt.hatSize or h.color~=opt.hatColor
+                    or h.model.Parent~=cam or h.skin~=skin) then dropHat(pl) h=nil end
+                h=h or dress(pl,head,cam,skin)
+                keep[pl]=true
+                local height=skin and .856 or .51
+                if skin=="Котокрол" then height=1.01 elseif skin=="Capybara" then height=1.39 end
+                h.model:PivotTo(head.CFrame*N(0,height+opt.hatLift,0))
+                local fade=self and shoulder.fade or head.LocalTransparencyModifier
+                if h.fade~=fade then
+                    for _,p in ipairs(h.parts) do p.LocalTransparencyModifier=fade end
+                    h.fade=fade
+                end
+            end
+        end
+        for pl in pairs(hats) do if not keep[pl] then dropHat(pl) end end
+    end
+    local retry={}
+    local function update(f,clean,cam,t)
+        if retry[f] and t<retry[f] then return end
+        local ok,err=pcall(f,cam,t)
+        if not ok then
+            if not retry[f] then warn("Monday winter",err) end
+            retry[f]=t+3
+            pcall(clean)
+        end
+    end
+    function fx.clearWinter()
+        clearHats() clearSnow() clearIce() clearRim() clearSky()
+    end
+    function fx.winterFrame()
+        if dead then return end
+        local cam,t=workspace.CurrentCamera,os.clock()
+        if opt.sky or lightSky then update(heavens,clearSky,cam,t) end
+        if opt.atmosphere or snowfall or garden or rim then
+            update(blizzard,clearSnow,cam,t)
+            update(frost,clearRim,cam,t)
+            update(ice,clearIce,cam,t)
+        end
+        if opt.hats or next(hats) then update(headwear,clearHats,cam,t) end
+    end
+end
 -- Local costumes for the place's six-part avatars. Each decoration follows
 -- the corresponding existing limb. No extra Humanoid, constraints or tools.
 do
@@ -3840,6 +4513,7 @@ local function installOptics()
         local char=me.Character
         local custom=fx.handFrame and fx.handFrame(char)
         if fx.skinFrame then fx.skinFrame(char) end
+        if fx.winterFrame then fx.winterFrame() end
         if dead or not opt.third or not char or not savedCam or savedCam~=workspace.CurrentCamera then
             clearGun()
             if opt.third and monitor then monitor.Visible=false end
@@ -4013,6 +4687,7 @@ local before,after=token.."Undo",token.."View"
 on(gui.Destroying,function()
     dead=true
     fx.resetView()
+    fx.clearWinter()
     fx.cleanup()
     fx.stopOldBox()
     resetLag()

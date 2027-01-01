@@ -1,4 +1,4 @@
--- Monday HvH 4.4 | client Luau
+-- Monday HvH 4.5 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -530,24 +530,27 @@ local menu=home
 local current=home
 home.Visible=true
 cs.activeTab=home
+-- Expansion is per module. "current" only tracks the last focused page
+-- for search, scrolling and compatibility with older profiles.
+cs.expanded={}
 -- Height drives both the reveal mask and sibling placement. Only the open
 -- tab has a running transition. Sliders lock its one outer scroll container.
 function cs.flow(tab,dt,snap)
+    if tab==menu then fx.activePicker=nil end
     local deck=cs.decks[tab]
     if not deck then return end
     local left,right=0,0
     local running=false
-    local focusY,focusBottom
+    local focusY,focusBottom,handPage
     for _,card in ipairs(deck) do
         local y=card[2]==1 and left or right
         local h=47
         card.box.Position=px(card[2]==1 and 0 or 246,y)
         for _,r in ipairs(card.rows) do
-            local selected=current==r.page and not card.fold
+            local selected=cs.expanded[r.key] and not card.fold
             local goal=selected and r.height or 0
             if r.goal~=goal then
                 r.goal,r.initial,r.age=goal,r.extent,0
-                animate(r.gear,{Rotation=selected and 45 or 0},.2)
                 r.recolor(cs.p)
             end
             if snap then r.extent=goal
@@ -559,7 +562,8 @@ function cs.flow(tab,dt,snap)
             end
             r.row.Visible=not card.fold
             r.row.Position=px(0,h)
-            if selected then focusY,focusBottom=y+h,y+h+cs.step+goal end
+            if selected and cs.scrollTo==r then focusY,focusBottom=y+h,y+h+cs.step+goal end
+            if selected and r.key=="customHand" then handPage=r.page end
             if not card.fold then h=h+cs.step end
             r.page.Position=px(0,h)
             r.page.Size=px(234,r.extent)
@@ -572,15 +576,23 @@ function cs.flow(tab,dt,snap)
     end
     local bottom=math.max(left,right)
     if tab==style and cs.hand then
-        cs.hand.Position=px(0,left)
-        bottom=math.max(bottom,left+130)
+        -- Share one preview rig between the compact and expanded pickers.
+        cs.hand.Visible=not handPage
+        if not handPage then
+            cs.hand.Position=px(0,left)
+            bottom=math.max(bottom,left+130)
+        end
+        if menu==tab then fx.activePicker=fx.pickers[handPage or style] end
     end
     tab.CanvasSize=px(0,bottom)
-    if cs.scrollTo and focusY then
-        local offset=math.clamp(math.min(focusY,math.max(0,focusBottom-651)),0,math.max(0,bottom-665))
-        tab.CanvasPosition=Vector2.new(0,offset)
+    if focusY then
+        -- Move only as far as necessary to reveal the newly opened controls.
+        local top=math.max(0,focusY-6)
+        local low=math.min(top,math.max(0,focusBottom-651))
+        local offset=math.clamp(tab.CanvasPosition.Y,low,top)
+        tab.CanvasPosition=Vector2.new(0,math.min(offset,math.max(0,bottom-665)))
     end
-    if not running then cs.scrollTo=false end
+    if not running then cs.scrollTo=nil end
     cs.moving=running and tab or nil
 end
 on(run.RenderStepped,function(dt)
@@ -594,11 +606,12 @@ local function view(page,name)
     local last=cs.activeTab
     if last and last~=tab then
         last.Visible=false
-        current=last
+        cs.scrollTo=nil
         cs.flow(last,0,true)
     end
     menu,current,cs.activeTab=tab,page,tab
     local item=cs.rows[page]
+    if item then cs.expanded[item.key]=true end
     if item and item.card.fold then
         item.card.fold=false
         item.card.arrow.Rotation=0
@@ -613,7 +626,7 @@ local function view(page,name)
         tab.Position=px(x+7,68)
         animate(tab,{Position=px(x,68)})
     end
-    cs.scrollTo=item~=nil
+    cs.scrollTo=item
     cs.flow(tab,0,not panel.Visible)
     saveProfile()
 end
@@ -818,6 +831,8 @@ function cs.card(tab,card)
     end)
     local header=text(top,"",0,0,234,44,12,true)
     on(header.Activated,function()
+        endSlide()
+        cs.scrollTo=nil
         card.fold=not card.fold
         animate(arrow,{Rotation=card.fold and 180 or 0})
         if card.fold and cs.rows[current] and cs.rows[current].card==card then view(tab)
@@ -842,23 +857,19 @@ function cs.module(def)
     local label=text(row,string.lower(name),46,0,145,cs.step,16)
     label.TextTruncate=Enum.TextTruncate.AtEnd
     local click=text(row,"",0,0,190,cs.step,12,true)
-    local gear=text(row,"",190,0,44,cs.step,12,true)
-    click.Name,gear.Name="Toggle","Settings"
-    local icon=tile(gear,22,cs.step/2,20,20,cs.dim)
-    icon.AnchorPoint=mid
-    icon.BackgroundTransparency=1
-    r.gear=icon
-    local teeth={}
-    for i=0,7 do
-        local t=i*math.pi/4
-        teeth[i+1]=cs.line(icon,10+8*math.cos(t),10+8*math.sin(t),4.5,3.4,i*45,cs.dim)
+    local moreButton=text(row,"",190,0,44,cs.step,12,true)
+    click.Name,moreButton.Name="Toggle","Settings"
+    local dots={}
+    for i=1,3 do
+        local dot=tile(moreButton,22+(i-2)*8,cs.step*.5,5,5,cs.dim,.5)
+        dot.AnchorPoint=mid
+        dot.Interactable=false
+        dot.Active=false
+        dots[i]=dot
     end
-    local hub=tile(icon,4.25,4.25,11.5,11.5,cs.dim)
-    hub.BackgroundTransparency=1
-    local outline=make("UIStroke",hub,{Thickness=3.4,Color=cs.dim})
     function r.recolor(p)
         local onNow=opt[key]
-        local accent=current==page and p[4] or cs.dim:Lerp(p[1],.27)
+        local accent=cs.expanded[key] and p[4] or cs.dim:Lerp(p[1],.27)
         local activeColor=onNow and p[4] or cs.dim:Lerp(p[1],.18)
         animate(check,{BackgroundTransparency=onNow and 0 or 1,BackgroundColor3=p[4]})
         stroke.Color=onNow and p[4] or cs.dim
@@ -866,8 +877,7 @@ function cs.module(def)
         a.Visible,b.Visible=onNow,onNow
         label.Font=onNow and Enum.Font.GothamBold or Enum.Font.GothamMedium
         animate(label,{TextColor3=activeColor})
-        outline.Color=accent
-        for _,part in ipairs(teeth) do part.BackgroundColor3=accent end
+        for _,dot in ipairs(dots) do animate(dot,{BackgroundColor3=accent}) end
     end
     refreshers[key]=function()
         r.recolor(cs.p)
@@ -875,12 +885,19 @@ function cs.module(def)
     end
     cs.watch(r.recolor)
     local function expand()
-        if current==page then view(tab) else view(page,name) end
+        if not cs.expanded[key] then view(page,name) return end
+        cs.expanded[key]=nil
+        if current==page then view(tab) return end
+        endSlide()
+        cs.scrollTo=nil
+        cs.cue("sysTab")
+        cs.flow(tab,0,false)
+        saveProfile()
     end
     on(click.Activated,function() toggle(key) end)
     on(click.MouseButton2Click,expand)
-    on(gear.MouseButton2Click,expand)
-    on(gear.Activated,expand)
+    on(moreButton.MouseButton2Click,expand)
+    on(moreButton.Activated,expand)
     return r
 end
 local palette={Orange=orange,Mint=rgb(110,239,201),Red=rgb(255,76,85),Blue=rgb(87,174,255),Gold=gold,
@@ -1076,6 +1093,7 @@ local function installProfile()
         local taken={}
         for _,def in ipairs(pages) do
             local k=def[2]
+            if type(data.expanded)=="table" and data.expanded[k]==true then cs.expanded[k]=true end
             local b=type(data.binds)=="table" and data.binds[k]
             if type(b)=="table" and finite(b.x) and finite(b.y) and finite(b.size) then
                 local code=b.code
@@ -1105,7 +1123,7 @@ local function installProfile()
         local nextSlot=slot==1 and 2 or 1
         local ok=pcall(function()
             local payload={schema=1,colorRevision=1,soundRevision=1,rev=rev+1,options=opt,binds=binds,tab=cs.tabNames[menu],
-                page=current~=menu and title.Text or "",open=editing or fx.hudEditing or panel.Visible,x=buttonX,y=buttonY}
+                expanded=cs.expanded,page=current~=menu and title.Text or "",open=editing or fx.hudEditing or panel.Visible,x=buttonX,y=buttonY}
             writefile(prefix..nextSlot..".json",json:JSONEncode(payload))
             local check=readSlot(nextSlot)
             assert(check and check.rev==payload.rev)
@@ -4529,7 +4547,7 @@ do
     end
     local function preview()
         local ui=fx.skinPreview
-        if not ui or not panel.Visible or current~=ui.page then
+        if not ui or not panel.Visible or menu~=style or not ui.page.Visible then
             if sampleRig.model then discard(sampleRig) end
             return
         end
@@ -4581,7 +4599,7 @@ do
     end
     function fx.skinFrame(char)
         if dead then return end
-        if sampleRig.model or (fx.skinPreview and current==fx.skinPreview.page and panel.Visible) then
+        if sampleRig.model or (fx.skinPreview and menu==style and fx.skinPreview.page.Visible and panel.Visible) then
             runSkin(preview,sampleRig)
         end
         if opt.skin or live.model then runSkin(fit,live,char) end
@@ -4700,7 +4718,7 @@ local function installOptics()
         if native and not mask then mask=make("UIScale",native,{Scale=0}) end
         sight.Visible=show and (not native or native.Visible) and (not screen or screen.Visible) or false
         if sight.Visible then sight.Position=ringPosition() end
-        if sight.Visible or (panel.Visible and current==views.Crosshair.frame) then
+        if sight.Visible or (panel.Visible and menu==views.Crosshair.tab and views.Crosshair.frame.Visible) then
             local key=table.concat({opt.reticle,unified and opt.guiTheme or opt.crossColor,opt.length,opt.gap,opt.weight,tostring(opt.border)},"/")
             if key~=styleKey then
                 buildSight(sight)
@@ -5266,7 +5284,7 @@ local function installOptics()
             return cache.model,false
         end
         local function previewItem()
-            local picker=panel.Visible and fx.pickers[current]
+            local picker=panel.Visible and fx.activePicker
             if not picker then clear(display) return end
             local item,fresh=get(display,picker.read(),picker.viewport)
             if not item then return end
@@ -5330,7 +5348,7 @@ local function installOptics()
         local warned=false
         function fx.handFrame(char)
             if dead then return end
-            if fx.pickers and (display.model or (panel.Visible and fx.pickers[current])) then
+            if display.model or (panel.Visible and fx.activePicker) then
                 local ok,err=pcall(previewItem)
                 if not ok then
                     clear(display)

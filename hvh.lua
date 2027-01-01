@@ -1,4 +1,4 @@
--- Monday HvH 3.4 | client Luau
+-- Monday HvH 3.5 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -15,9 +15,14 @@ if input.TouchEnabled and input.KeyboardEnabled and input.MouseEnabled then
     local ok,desktop=pcall(function() return input.PreferredInput==Enum.PreferredInput.KeyboardAndMouse end)
     cfg.pc=ok and desktop
 end
+-- Only a touch-only client keeps the legacy integration. A touchscreen
+-- PC may report touch as its preferred input even with a mouse connected.
+cfg.noGameImports=cfg.pc or not input.TouchEnabled or (input.KeyboardEnabled and input.MouseEnabled)
 local old=pg:FindFirstChild(cfg.step)
 if old then old:Destroy() end
 local function module(path)
+    -- Never start a second copy of a place ModuleScript on desktop.
+    if cfg.noGameImports then return nil end
     local obj=game:GetService("ReplicatedStorage")
     for key in path:gmatch("[^.]+") do
         obj=obj:FindFirstChild(key)
@@ -1457,7 +1462,7 @@ local function active(cam,char)
     if not cam or not char or cam.CameraType==Enum.CameraType.Scriptable then return false end
     local hum=char:FindFirstChildOfClass("Humanoid")
     if not hum or hum.Health<=0 or (cam.CameraSubject~=hum and cam.CameraSubject~=char and not (cam.CameraSubject and cam.CameraSubject:IsDescendantOf(char))) then return false end
-    if cfg.pc then
+    if cfg.noGameImports then
         local mode=me:GetAttribute("UIState")
         if mode~=nil then return mode=="Match" end
     end
@@ -2023,7 +2028,7 @@ local lastHit=-math.huge
 task.spawn(function()
     for _,name in ipairs({"Marker","Bell","Ping","Spark"}) do soundFor(name) end
     -- On desktop use the HitSound listener below. GunHud imports UI.State.
-    if cfg.pc then info.Text="Enable in-game Hit Sound" return end
+    if cfg.noGameImports then info.Text="Enable in-game Hit Sound" return end
     for attempt=1,6 do
         if dead then return end
         local ok,h=pcall(module,"Shared.Weapons.Client.GunHud")
@@ -3135,7 +3140,8 @@ do
     local nextTry,loading=0,false
     function fx.traceStep(cam,now,preview)
         if opt.tracers then
-            if not renderer and not loading and now>=nextTry then
+            -- Desktop keeps the existing local sound / attribute fallback only.
+            if not cfg.noGameImports and not renderer and not loading and now>=nextTry then
                 loading,nextTry=true,now+4
                 task.spawn(function()
                     local ok,lib=pcall(module,"ModuleScripts.GunModules.ProjectileRender")
@@ -4024,7 +4030,7 @@ local function installOptics()
     end
     task.spawn(function()
         -- Desktop already has the live scope UI. Avoid reinitialising game input modules.
-        if cfg.pc then return end
+        if cfg.noGameImports then return end
         local ok,bus=pcall(module,cfg.signals)
         if not dead and ok and type(bus)=="table" and type(bus.Connect)=="function" then
             local link=bus.Connect("AimStateChanged",function(v) aiming=v==true end)
@@ -4224,13 +4230,16 @@ local function installOptics()
         p.Parent=parent
         return p
     end
-    -- Reuse the place's own third-person animation evaluator, including reloads.
+    -- Desktop never imports or writes the game's animation state.
     local anim,poseState
-    task.spawn(function()
-        local ok,w=pcall(module,"Shared.Animation.WeaponPose")
-        local ok2,s=pcall(module,"Shared.Animation.PoseState")
-        if ok and ok2 and type(w)=="table" and type(s)=="table" and not dead then anim,poseState=w,s end
-    end)
+    if not cfg.noGameImports then
+        task.spawn(function()
+            local ok,w=pcall(module,"Shared.Animation.WeaponPose")
+            if dead or not ok or type(w)~="table" then return end
+            local ok2,s=pcall(module,"Shared.Animation.PoseState")
+            if ok2 and type(s)=="table" and not dead then anim,poseState=w,s end
+        end)
+    end
     -- FpsController writes this flag before CharacterPoser.Stepped. Keep
     -- native jogging active for the real R6, including when AntiAim is off.
     local walkOwner
@@ -4240,7 +4249,7 @@ local function installOptics()
     end
     local function evaluate(char,torso,grip,viewPitch)
         local rs,ls,neck=torso:FindFirstChild("Right Shoulder"),torso:FindFirstChild("Left Shoulder"),torso:FindFirstChild("Neck")
-        if not (anim and rs and ls and grip and grip.Part1) then return end
+        if cfg.noGameImports or not (anim and rs and ls and grip and grip.Part1) then return end
         local hold=anim.HoldFor(char)
         if not hold then return end
         local stateCopy={}
@@ -4273,7 +4282,7 @@ local function installOptics()
         proxy,sourceTool,sourcePart,sourceScale=model,tool,attach,scaleFactor
     end
     local function drawGun(torsoPose,char,weapon)
-        if dead or not savedCam or not char or not weapon or not opt.third then clearGun() return end
+        if dead or not savedCam or not char or not opt.third then clearGun() return end
         local torso=char:FindFirstChild("Torso")
         local grip=torso and torso:FindFirstChild("ToolGrip")
         local tool=char:FindFirstChildOfClass("Tool")
@@ -4281,13 +4290,32 @@ local function installOptics()
         if not (tool and attach and grip.Part0~=torso and attach:IsDescendantOf(tool)) then clearGun() return end
         local scaleFactor=tool:GetScale()
         if scaleFactor~=scaleFactor or scaleFactor<.02 or scaleFactor>5 then clearGun() return end
+        local target
+        if cfg.noGameImports then
+            -- Read only the displayed hand-relative transform. A missing or
+            -- changing viewmodel must never make the real tool invisible.
+            local vm=workspace:FindFirstChild(cfg.view)
+            local hand=vm and vm:FindFirstChild("Right Arm")
+            local arm=char:FindFirstChild("Right Arm")
+            if not (arm and hand and arm:IsA("BasePart") and hand:IsA("BasePart")
+                and grip.Part0 and grip.Part0:IsDescendantOf(vm) and hand.Size.Y>.001) then
+                clearGun() return
+            end
+            local ratio=arm.Size.Y/hand.Size.Y
+            if ratio~=ratio or ratio<=0 or ratio>100 then clearGun() return end
+            local relative=hand.CFrame:ToObjectSpace(attach.CFrame)
+            target=arm.CFrame*CFrame.new(relative.Position*ratio)*relative.Rotation
+        elseif weapon then
+            local c1=grip.C1
+            target=torsoPose*weapon*(CFrame.new(c1.Position/scaleFactor)*c1.Rotation):Inverse()
+        else
+            clearGun() return
+        end
         if sourceTool~=tool or sourcePart~=attach or math.abs(scaleFactor-sourceScale)>.001 then
             clearGun()
             copyGun(tool,attach,scaleFactor)
         end
         if proxy then
-            local c1=grip.C1
-            local target=torsoPose*weapon*(CFrame.new(c1.Position/scaleFactor)*c1.Rotation):Inverse()
             proxy:PivotTo(target*proxy.PrimaryPart.PivotOffset)
             show(proxy,shoulder.fade)
             proxy.Parent=savedCam
@@ -4616,7 +4644,7 @@ local function installOptics()
             local arm=rig and rig:FindFirstChild("Right Arm")
             if not tool or not arm or not arm:IsA("BasePart") or arm.Transparency>=1 then return end
             local knife=tool:HasTag("Knife")
-            if not knife and anim then
+            if not cfg.noGameImports and not knife and anim then
                 local _,kind=anim.HoldFor(char)
                 knife=kind=="Knife"
             end
@@ -4685,7 +4713,7 @@ local function installOptics()
             if opt.third and monitor then monitor.Visible=false end
             return
         end
-        if poseState and poseState.LocalFirstPerson==true and not table.isfrozen(poseState) then
+        if not cfg.noGameImports and poseState and poseState.LocalFirstPerson==true and not table.isfrozen(poseState) then
             walkOwner=poseState
             poseState.LocalFirstPerson=false
         end
@@ -4700,7 +4728,7 @@ local function installOptics()
             clearGun()
         else
             local weapon=gunTilted==enabled and gunOwner==char and gunGrip==grip.Part1 and gunPose
-            if not weapon then
+            if not cfg.noGameImports and not weapon then
                 local ok,_,g=pcall(evaluate,char,torso,grip,nativePitch(savedCam))
                 if ok then weapon=g end
             end
@@ -4885,7 +4913,7 @@ run:BindToRenderStep(after,Enum.RenderPriority.Last.Value-1,renderCamera)
 run:BindToRenderStep(token.."ESP",Enum.RenderPriority.Last.Value,render)
 task.spawn(function()
     -- The game owns UI.State. A second module cache can re-run its startup writes.
-    if cfg.pc then return end
+    if cfg.noGameImports then return end
     local ok,s=pcall(module,cfg.state)
     if dead then return end
     if ok and type(s)=="table" and type(s.Is)=="function" then state=s end

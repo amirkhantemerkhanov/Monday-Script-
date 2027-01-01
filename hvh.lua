@@ -1,4 +1,4 @@
--- Monday HvH 4.2 | client Luau
+-- Monday HvH 4.3 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -59,10 +59,13 @@ local opt={aim=false,ring=true,radius=70,part="Head",chance=100,bots=true,
     finish="Neon",skinScale=1,skinTilt=0,stockScope=true,
     guiTheme="Amber",interface=true,watermark=true,hotkeys=true,hudSpeed=true,hudScale=100,hudAccent="Orange",hudFollow=true,
     barScale=100,keysScale=100,speedScale=100,barWidth=236,keysWidth=112,speedWidth=136,
+    unifiedTheme=false,chams=false,chamsColor="Orange",chamsMode="Glass",chamsOpacity=75,
     noRender=false,hideScope=true,
     systemSounds=false,sysVolume=30,sysPitch=1,sysOn="Drop",sysOff="Velvet",
     sysTab="Click",sysOpen="Glass",sysClose="Wood",sysControl="Click",sysEditor="Pulse",
     hands=false,depth=.35,horiz=0,vert=0,roll=0,keepHands=true}
+-- This render-only accent is never serialized over the user's individual colors.
+local unified
 local connections={}
 local function on(event,fn)
     table.insert(connections,event:Connect(fn))
@@ -134,6 +137,7 @@ local function draw(visible)
     if visible then
         circle.Position=ringPosition()
         circle.Size=px(2*opt.radius,2*opt.radius)
+        outline.Color=unified or gold
         outline.Thickness=opt.width
     end
 end
@@ -186,6 +190,7 @@ function cs.tint(obj,key,index)
 end
 function cs.apply()
     cs.p=cs.colors[opt.guiTheme] or cs.colors.Amber
+    unified=opt.unifiedTheme and cs.p[4] or nil
     for _,f in ipairs(cs.paint) do f(cs.p) end
 end
 function cs.surface(parent,y,height)
@@ -377,7 +382,7 @@ end
 cs.tabs={
     {"Combat",{"aim","box","anti","fakeLag"}},
     {"Movement",{"hop","strafe"}},
-    {"Render",{"esp","cross","noRender","tracers","lines","world","sky","fog","atmosphere"}},
+    {"Render",{"esp","chams","cross","noRender","tracers","lines","world","sky","fog","atmosphere"}},
     {"Other",{"interface","systemSounds","third","dynamic","customFov","hands","sound"}},
     {"Cosmetics",{"skin","hats","customHand","trails","jumpFX","killFX"}},
     {"Configs",{}},
@@ -409,6 +414,7 @@ local function toggle(key)
         if opt.skin then opt.skin=false refreshers.skin() end
     end
     refreshers[key]()
+    if key=="unifiedTheme" then cs.apply() end
     if key=="hudFollow" then refreshers.hudAccent() end
     if cs.slots[key] then
         cs.cue(opt[key] and "sysOn" or "sysOff",key=="systemSounds" and not opt[key])
@@ -729,7 +735,9 @@ local pages={
         {"Module on","sysOn",{"Click","Glass","Drop","Velvet","Pulse","Wood","Off"}},
         {"Module off","sysOff",{}},{"Tabs","sysTab",{}},{"Menu open","sysOpen",{}},
         {"Menu close","sysClose",{}},{"Controls","sysControl",{}},{"Editors","sysEditor",{}}}},
-    {"NoRender","noRender",{{"Оверлей прицела","hideScope"}}}
+    {"NoRender","noRender",{{"Оверлей прицела","hideScope"}}},
+    {"Chams","chams",{{"Style","chamsMode",{"Solid","Glass","Pulse","Rim"}},
+        {"Color","chamsColor","palette"},{"Opacity","chamsOpacity",5,100,5,"%"}}}
 }
 for i=4,9 do pages[27][3][i][3]=pages[27][3][3][3] end
 pages[20][3][2][3]=pages[20][3][1][3]
@@ -889,7 +897,7 @@ function cs.audioRow(page,y,r)
     refreshers[key]()
 end
 do
-    local page=group(180)
+    local page=group(224)
     local opening=cs.themes
     on(opening.Activated,function() view(page,"Themes",228) end)
     for i,name in ipairs(cs.names) do
@@ -911,6 +919,7 @@ do
         end)
         on(hit.Activated,function() opt.guiTheme=name cs.apply() cs.cue("sysControl") saveProfile() end)
     end
+    switch(page,181,"Единая тема","unifiedTheme",false)
     cs.page=page
 end
 local function cycle(parent,y,key,names)
@@ -1692,67 +1701,109 @@ local function active(cam,char)
     return me.CameraMode==Enum.CameraMode.LockFirstPerson
 end
 -- Local cosmetic heads. Only appearance objects are copied into the scene.
-local copies={}
-local function clearHeads()
-    for head,entry in pairs(copies) do
-        entry.model:Destroy()
-        copies[head]=nil
-    end
-end
-local function createHead(head)
-    local copy=head:Clone()
-    if not copy then return end
-    for _,obj in ipairs(copy:GetDescendants()) do
-        if not (obj:IsA("DataModelMesh") or obj:IsA("Decal") or obj:IsA("SurfaceAppearance")) then
-            obj:Destroy()
+local heads,clearHeads
+do
+    local copies,chams,used={},{},{}
+    -- Never attach objects to or change materials on the real rig.
+    local function coat(model,fill,edge,alpha,line)
+        used[model]=true
+        local h=chams[model]
+        if not h or not h.Parent then
+            chams[model]=make("Highlight",workspace,{Name="MondayChams",Adornee=model,
+                DepthMode=Enum.HighlightDepthMode.Occluded,FillColor=fill,OutlineColor=edge,
+                FillTransparency=alpha,OutlineTransparency=line})
+        else
+            if h.FillColor~=fill then h.FillColor=fill end
+            if h.OutlineColor~=edge then h.OutlineColor=edge end
+            if h.FillTransparency~=alpha then h.FillTransparency=alpha end
+            if h.OutlineTransparency~=line then h.OutlineTransparency=line end
         end
     end
-    copy.Anchored=true
-    copy.CanCollide=false
-    copy.CanTouch=false
-    copy.CanQuery=false
-    copy.CastShadow=false
-    copy.LocalTransparencyModifier=0
-    local model=Instance.new("Model")
-    model.Name="MondayPreview"
-    copy.Parent=model
-    model.PrimaryPart=copy
-    model.Parent=workspace
-    return {model=model,copy=copy}
-end
-local function heads(live)
-    if not (live and opt.box and opt.visual and opt.expand>1) then
-        if next(copies) then clearHeads() end
-        return
+    clearHeads=function()
+        table.clear(used)
+        for model,h in pairs(chams) do h:Destroy() chams[model]=nil end
+        for head,entry in pairs(copies) do
+            entry.model:Destroy()
+            copies[head]=nil
+        end
     end
-    for _,entry in pairs(copies) do entry.keep=false end
-    for _,pl in ipairs(players:GetPlayers()) do
-        local char=pl.Character
-        if pl~=me and char and not (opt.teams and me.Team and not me.Neutral and not pl.Neutral and me.Team==pl.Team) then
-            local head=char:FindFirstChild("Head")
-            local hum=char:FindFirstChildOfClass("Humanoid")
-            if hum and hum.Health>0 and head and head:IsA("BasePart") and head.Transparency<1
-                and head.LocalTransparencyModifier<1 and head:IsDescendantOf(workspace) then
-                local entry=copies[head]
-                if not entry then
-                    entry=createHead(head)
-                    copies[head]=entry
-                end
-                if entry then
-                    entry.keep=true
-                    if entry.factor~=opt.expand then
-                        entry.model:ScaleTo(opt.expand)
-                        entry.factor=opt.expand
+    local function createHead(head)
+        local copy=head:Clone()
+        if not copy then return end
+        for _,obj in ipairs(copy:GetDescendants()) do
+            if not (obj:IsA("DataModelMesh") or obj:IsA("Decal") or obj:IsA("SurfaceAppearance")) then
+                obj:Destroy()
+            end
+        end
+        copy.Anchored=true
+        copy.CanCollide=false
+        copy.CanTouch=false
+        copy.CanQuery=false
+        copy.CastShadow=false
+        copy.LocalTransparencyModifier=0
+        local model=Instance.new("Model")
+        model.Name="MondayPreview"
+        copy.Parent=model
+        model.PrimaryPart=copy
+        model.Parent=workspace
+        return {model=model,copy=copy}
+    end
+    -- Use one roster pass for both effects so respawns and team changes match.
+    heads=function(live)
+        local expand=opt.box and opt.visual and opt.expand>1
+        if not live or not (expand or opt.chams) then
+            if next(copies) or next(chams) then clearHeads() end
+            return
+        end
+        local fill,edge,alpha,line
+        if opt.chams then
+            fill=unified or palette[opt.chamsColor]
+            local style=opt.chamsMode
+            edge=fill:Lerp(white,style=="Solid" and .15 or .53)
+            local strength=opt.chamsOpacity*.01
+            local coverage=1
+            if style=="Glass" then coverage=.43
+            elseif style=="Rim" then coverage=0 edge=fill
+            elseif style=="Pulse" then coverage=.62+.34*math.sin(os.clock()*4) end
+            alpha=1-strength*coverage
+            line=1-math.min(1,strength*1.25)
+        end
+        table.clear(used)
+        for _,pl in ipairs(players:GetPlayers()) do
+            local char=pl.Character
+            if pl~=me and char and char:IsDescendantOf(workspace)
+                and not (opt.teams and me.Team and not me.Neutral and not pl.Neutral and me.Team==pl.Team) then
+                local hum=char:FindFirstChildOfClass("Humanoid")
+                if hum and hum.Health>0 then
+                    if fill then coat(char,fill,edge,alpha,line) end
+                    local head=expand and char:FindFirstChild("Head")
+                    if head and head:IsA("BasePart") and head.Transparency<1 and head.LocalTransparencyModifier<1 then
+                        local entry=copies[head]
+                        if not entry or not entry.model.Parent then
+                            entry=createHead(head)
+                            copies[head]=entry
+                        end
+                        if entry then
+                            used[head]=true
+                            if entry.factor~=opt.expand then
+                                entry.model:ScaleTo(opt.expand)
+                                entry.factor=opt.expand
+                            end
+                            entry.copy.CFrame=head.CFrame
+                            entry.copy.Transparency=head.Transparency
+                            entry.copy.Color=head.Color
+                            if fill then coat(entry.model,fill,edge,alpha,line) end
+                        end
                     end
-                    entry.copy.CFrame=head.CFrame
-                    entry.copy.Transparency=head.Transparency
-                    entry.copy.Color=head.Color
                 end
             end
         end
-    end
-    for head,entry in pairs(copies) do
-        if not entry.keep then entry.model:Destroy() copies[head]=nil end
+        for model,h in pairs(chams) do
+            if not used[model] then h:Destroy() chams[model]=nil end
+        end
+        for head,entry in pairs(copies) do
+            if not used[head] then entry.model:Destroy() copies[head]=nil end
+        end
     end
 end
 -- Jump chains only add horizontal speed. Never alter WalkSpeed or jump height.
@@ -1798,8 +1849,8 @@ local function updateLight()
         end
         local preset=skies[opt.theme]
         lighting.ClockTime=opt.customTime and opt.clock or preset[1]
-        lighting.OutdoorAmbient=preset[3]
-        skyState.cc.TintColor=preset[2]
+        lighting.OutdoorAmbient=unified and unified:Lerp(rgb(31,34,43),.35) or preset[3]
+        skyState.cc.TintColor=unified and unified:Lerp(rgb(255,255,255),.62) or preset[2]
         skyState.cc.Contrast=opt.contrast/100
         skyState.cc.Saturation=.12
         skyState.bloom.Intensity=opt.glow/100
@@ -1812,7 +1863,7 @@ local function updateLight()
             fogState={owned=not found,atmo=a,color=a.Color,density=a.Density,haze=a.Haze}
         end
         local a=fogState.atmo
-        a.Color=fogColors[opt.mist]
+        a.Color=unified and unified:Lerp(white,.27) or fogColors[opt.mist]
         a.Density=opt.density/100
         a.Haze=opt.haze
     end
@@ -1837,7 +1888,7 @@ local function updateWorld()
             grade=make("ColorCorrectionEffect",lighting,{Name="MondayWorld"}),
             sun=make("SunRaysEffect",lighting,{Name="MondaySun",Spread=.74})}
     end
-    local tint=tones[opt.toneWorld]
+    local tint=unified and unified:Lerp(tones.Neutral,.64) or tones[opt.toneWorld]
     lighting.GlobalShadows=opt.shadow
     lighting.Ambient=worldState.ambient:Lerp(tint,opt.lightMix/100)
     lighting.ExposureCompensation=opt.exposure
@@ -1864,7 +1915,6 @@ local function updateWorld()
             Lifetime=NumberRange.new(snow and 4 or 2,snow and 6 or 3),
             Speed=snow and NumberRange.new(4,7) or ember and NumberRange.new(3,6) or NumberRange.new(32,40),
             LightEmission=ember and 1 or .35,SpreadAngle=Vector2.new(snow and 16 or 5,snow and 16 or 5),
-            Color=ColorSequence.new(ember and rgb(255,135,53) or snow and white or rgb(255,190,86)),
             Size=NumberSequence.new(snow and .22 or .15),Rate=opt.rate,
             Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1),
                 NumberSequenceKeypoint.new(.12,.18),NumberSequenceKeypoint.new(.8,.28),NumberSequenceKeypoint.new(1,1)})})
@@ -1875,6 +1925,11 @@ local function updateWorld()
         weather={part=part,emitter=emitter,mode=opt.weather}
     end
     weather.part.CFrame=CFrame.new(cam.CFrame.Position+Vector3.new(0,ember and -6 or 15,0))
+    local tintWeather=unified or (ember and rgb(255,135,53) or snow and white or rgb(255,190,86))
+    if weather.tint~=tintWeather then
+        weather.emitter.Color=ColorSequence.new(tintWeather)
+        weather.tint=tintWeather
+    end
     weather.emitter.Rate=opt.rate
 end
 
@@ -2020,6 +2075,7 @@ local function updateCard(pl,cam,ray,now)
     end
     if opt.visibleOnly and not item.seen then item.box.Visible=false return end
     local tint=palette[item.seen and opt.openColor or opt.wallColor]
+    if unified then tint=item.seen and unified or unified:Lerp(cs.p[1],.4) end
     item.box.Position=UDim2.fromScale(x/size.X,y/size.Y)
     item.box.Size=UDim2.fromScale((r-x)/size.X,(b-y)/size.Y)
     item.outline.Color=tint
@@ -2030,7 +2086,8 @@ local function updateCard(pl,cam,ray,now)
     item.distance.Visible=opt.distance
     local frac=math.clamp(h.Health/math.max(1,h.MaxHealth),0,1)
     item.bar.Size=UDim2.new(0,2,frac,0)
-    item.bar.BackgroundColor3=rgb(255,78,12):Lerp(rgb(255,226,66),frac)
+    item.bar.BackgroundColor3=unified and unified:Lerp(cs.p[1],.6*(1-frac))
+        or rgb(255,78,12):Lerp(rgb(255,226,66),frac)
     item.hp.Visible=opt.hpText
     item.hp.Text=tostring(math.ceil(h.Health))
     item.hp.Position=UDim2.new(0,-9,1-frac,0)
@@ -2537,7 +2594,7 @@ do
         local width=torso.Size.X*1.55
         local size=Vector3.new(width,torso.Size.Y+above+below,math.max(torso.Size.Z*1.55,width*.5))*opt.lagSize
         drawMarker(markers,"past",cam,past*CFrame.new(0,(above-below)*.5,0),size,
-            palette[opt.lagColor] or orange,opt.lagLine*.01,opt.lagFill)
+            unified or palette[opt.lagColor] or orange,opt.lagLine*.01,opt.lagFill)
     end
     on(me.CharacterRemoving,fx.stopOldBox)
 end
@@ -2547,14 +2604,20 @@ do
     local random=Random.new()
     local screen,frameFn,start,duration,previewing
     local lastRandom=0
+    local accents,painted={},nil
+    local function remember(node,key,color)
+        if color~=white then accents[#accents+1]={node,key,color} end
+        return node
+    end
     local function clear()
         if screen then screen:Destroy() end
-        screen,frameFn=nil,nil
+        screen,frameFn,painted=nil,nil,nil
+        table.clear(accents)
     end
     fx.clearScreen=clear
     local function element(color,round)
-        return make("Frame",screen,{AnchorPoint=mid,BackgroundColor3=color,BorderSizePixel=0,
-            BackgroundTransparency=1,Size=px(0,0)},round)
+        return remember(make("Frame",screen,{AnchorPoint=mid,BackgroundColor3=color,BorderSizePixel=0,
+            BackgroundTransparency=1,Size=px(0,0)},round),"BackgroundColor3",color)
     end
     local function makeLine(color,round)
         local node=element(color,round)
@@ -2570,6 +2633,7 @@ do
         local obj=element(color,.5)
         obj.Position=UDim2.fromScale(.5,.5)
         local pen=make("UIStroke",obj,{Color=color,Transparency=1,Thickness=1})
+        remember(pen,"Color",color)
         return function(radius,w,a)
             obj.Size=px(2*radius,2*radius)
             pen.Thickness=math.max(1,w)
@@ -2613,6 +2677,7 @@ do
             badge.AnchorPoint=mid
             badge.TextXAlignment=Enum.TextXAlignment.Center
             badge.TextColor3=color
+            remember(badge,"TextColor3",color)
             badge.TextStrokeTransparency=.4
             return function(t,x,y,s,a)
                 local theta=.5+t*2.5
@@ -2771,6 +2836,13 @@ do
     end
     function fx.screenStep(now)
         if not frameFn then return end
+        if painted~=unified then
+            painted=unified
+            local light=unified and unified:Lerp(white,.42)
+            for _,v in ipairs(accents) do
+                v[1][v[2]]=unified and (v[3]==palette[opt.killColor] and unified or light) or v[3]
+            end
+        end
         local t=(now-start)/duration
         if t>=1 or not (opt.killFX or previewing) then clear() else frameFn(t) end
     end
@@ -2820,7 +2892,7 @@ do
             ring.nodes[i]=node
         end
         for i=1,4 do
-            local arc=beam(parent,ring.nodes[i],ring.nodes[i%4+1],.1,palette[opt.jumpColor],.85)
+            local arc=beam(parent,ring.nodes[i],ring.nodes[i%4+1],.1,unified or palette[opt.jumpColor],.85)
             arc.Segments=12
             ring.curves[i]=arc
         end
@@ -2834,6 +2906,12 @@ do
                 j.part:Destroy()
                 table.remove(jumps,i)
             else
+                local tint=unified or palette[opt.jumpColor]
+                if j.tint~=tint then
+                    j.tint=tint
+                    local seq=ColorSequence.new(tint)
+                    for _,arc in ipairs(j.curves) do arc.Color=seq end
+                end
                 local radius=.25+j.radius*(1-(1-t)^2)
                 local fade=NumberSequence.new(.1+.9*t*t)
                 for k,node in ipairs(j.nodes) do
@@ -2921,7 +2999,7 @@ do
             end
             seg.a.Position=a
             seg.b.Position=b
-            local color=opt.rainbow and Color3.fromHSV((phase*.1+i/n)%1,.68,1) or palette[opt.lineColor]
+            local color=unified or opt.rainbow and Color3.fromHSV((phase*.1+i/n)%1,.68,1) or palette[opt.lineColor]
             local ray=seg.ray
             ray.Color=ColorSequence.new(color,color:Lerp(white,.33))
             ray.Width0=mode=="Meteors" and .01 or width
@@ -3019,11 +3097,12 @@ do
         rig.part.CFrame=CFrame.new(rig.pos)*rig.rot
         local w=opt.trailWidth
         local dirty=rig.w~=w or rig.life~=opt.trailLife or rig.alpha~=opt.trailOpacity
-        local colorDirty=rig.color~=opt.trailColor or rig.rainbow~=opt.trailRainbow or
-            (opt.trailRainbow and now-rig.lastColor>.05)
-        local baseColor=palette[opt.trailColor]
+        local baseColor=unified or palette[opt.trailColor]
+        local rainbow=not unified and opt.trailRainbow
+        local colorDirty=rig.color~=baseColor or rig.rainbow~=rainbow or
+            (rainbow and now-rig.lastColor>.05)
         local function colorOf(k)
-            if opt.trailRainbow then return Color3.fromHSV((now*.18+k)%1,.8,1) end
+            if rainbow then return Color3.fromHSV((now*.18+k)%1,.8,1) end
             return baseColor
         end
         local alpha=opt.trailOpacity/100
@@ -3046,7 +3125,7 @@ do
             if colorDirty then
                 local color=colorOf(s.offset*.08)
                 if s.kind=="prism" then
-                    color=opt.trailRainbow and colorOf(s.offset) or baseColor:Lerp(white,s.offset*.8)
+                    color=rainbow and colorOf(s.offset) or baseColor:Lerp(white,s.offset*.8)
                 end
                 tr.Color=ColorSequence.new(color:Lerp(white,.25),color)
             end
@@ -3063,7 +3142,7 @@ do
         end
         if colorDirty then rig.lastColor=now end
         rig.w,rig.life,rig.alpha=w,opt.trailLife,opt.trailOpacity
-        rig.color,rig.rainbow=opt.trailColor,opt.trailRainbow
+        rig.color,rig.rainbow=baseColor,rainbow
     end
     local jumpConn
     local function bindJump(char)
@@ -3183,7 +3262,7 @@ do
         local anchor=make("Part",cam,{Name="MondayTracer",Size=V(.1,.1,.1),CFrame=CFrame.new(origin),
             Transparency=1,Anchored=true,CanCollide=false,CanQuery=false,CanTouch=false,CastShadow=false})
         local t={anchor=anchor,cam=cam,start=origin,goal=goal,id=id,born=os.clock(),life=opt.traceLife,
-            nodes={},rays={},width=width,alpha=opt.traceAlpha*.01,test=test,style=kind}
+            tint=tint,core=core,nodes={},rays={},width=width,alpha=opt.traceAlpha*.01,test=test,style=kind}
         local function node(u,x,y)
             local a=make("Attachment",anchor,{Position=V(0,0,0)})
             table.insert(t.nodes,{a=a,u=u,x=x or 0,y=y or 0})
@@ -3194,7 +3273,7 @@ do
                 LightInfluence=0,Width0=width*w0,Width1=width*w1,Segments=1,
                 Color=last and ColorSequence.new(c,last) or ColorSequence.new(c),
                 Transparency=NumberSequence.new(1-opacity*t.alpha)})
-            table.insert(t.rays,{object=beam,x=width*w0,y=width*w1,opacity=opacity})
+            table.insert(t.rays,{object=beam,first=c,last=last,x=width*w0,y=width*w1,opacity=opacity})
         end
         local a,b=node(0),node(1)
         if kind=="Neon" then
@@ -3245,6 +3324,20 @@ do
         table.insert(trails,t)
     end
     local function update(t,age,now)
+        if t.accent~=unified then
+            t.accent=unified
+            local light=unified and unified:Lerp(white,.78) or t.core
+            local function shade(c)
+                if c==t.tint then return unified or c end
+                if c==t.core then return light end
+                return c
+            end
+            if t.flash then t.flash.Color=light end
+            for _,r in ipairs(t.rays) do
+                local first=shade(r.first)
+                r.object.Color=r.last and ColorSequence.new(first,shade(r.last)) or ColorSequence.new(first)
+            end
+        end
         local fade=(1-age*age)^2
         if t.tip then
             local u=t.style=="Pulse" and (age*2)%1 or math.min(1,age*2.9+.05)
@@ -3413,6 +3506,7 @@ do
     local pi,sin,cos=math.pi,math.sin,math.cos
     local snow=rgb(246,252,255)
     local cold=rgb(142,217,255)
+    local lastWinterAccent
     local function remove(p) if p then p:Destroy() end end
     local function part(parent,cf,size,tint,material,alpha,kind)
         return make(kind or "Part",parent,{Name="Frost",CFrame=cf,Size=size,Color=tint,
@@ -3458,6 +3552,7 @@ do
             local dawn=theme=="Winter Dawn"
             local colors=dawn and {rgb(255,128,115),rgb(255,190,102),rgb(231,146,255)}
                 or {rgb(60,253,186),rgb(94,201,255),rgb(164,119,255)}
+            if unified then colors={unified,snow,unified:Lerp(cs.p[3],.45)} end
             local n=26
             local function color(j)
                 local k=(j%n)*3/n
@@ -3665,7 +3760,7 @@ do
         local model=make("Model",nil,{Name="WinterHat"})
         local h={model=model,head=head,shape=opt.hatShape,color=opt.hatColor,size=opt.hatSize,skin=skin,parts={}}
         hats[pl]=h
-        local c=palette[h.color] or orange
+        local c=unified or palette[h.color] or orange
         local scale=opt.hatSize/100*(skin and 1.24 or 1)
         local function puff(x,y,z,w,d,l,tint,tilt)
             local p=ball(model,N(x*scale,y*scale,z*scale)*A(0,0,tilt or 0),w*scale,d*scale,l*scale,tint)
@@ -3681,7 +3776,7 @@ do
                 local w=1.67-1.36*z
                 puff(-.53*z*z,.2+1.13*z,0,w,.55-z*.26,w*.91,i%2==0 and c or snow,z*.56)
             end
-            puff(-.66,1.52,0,.34,.34,.34,gold)
+            puff(-.66,1.52,0,.34,.34,.34,unified or gold)
         else
             puff(0,.238,0,1.67,.964,1.47,c)
             puff(.14,.553,0,1.25,.787,1.14,c,.3)
@@ -3742,6 +3837,12 @@ do
     function fx.winterFrame()
         if dead then return end
         local cam,t=workspace.CurrentCamera,os.clock()
+        if unified~=lastWinterAccent then
+            fx.clearWinter()
+            lastWinterAccent=unified
+            cold=unified or rgb(142,217,255)
+            snow=unified and unified:Lerp(rgb(246,252,255),.76) or rgb(246,252,255)
+        end
         if opt.sky or lightSky then update(heavens,clearSky,cam,t) end
         if opt.atmosphere or snowfall or garden or rim then
             update(blizzard,clearSnow,cam,t)
@@ -3897,7 +3998,7 @@ do
                 oval(shade,.62*math.sin(i*3.65),.071+.62*math.cos(i*1.42),.879,.173,.137,.122)
             end
         end
-        local accent=accents[opt.skinAccent]
+        local accent=opt.skinAccent~="Off" and (unified or accents[opt.skinAccent])
         if accent then
             oval(accent,0,.907,0,2.074,.336,1.775)
             coin(accent,0,.682,-.873,.327,.106,Enum.Material.Metal)
@@ -4071,11 +4172,12 @@ do
         table.clear(rig)
     end
     local function ensure(rig,parent)
-        if rig.model and (rig.name~=opt.skinName or rig.accent~=opt.skinAccent or rig.tail~=opt.skinTail
+        if rig.model and (rig.name~=opt.skinName or rig.accent~=opt.skinAccent or rig.tint~=unified or rig.tail~=opt.skinTail
             or rig.model.Parent~=parent) then discard(rig) end
         if not rig.model then
             build(rig)
             rig.name,rig.accent,rig.tail=opt.skinName,opt.skinAccent,opt.skinTail
+            rig.tint=unified
             rig.started=os.clock()
             rig.model.Parent=parent
         end
@@ -4149,7 +4251,7 @@ local function installOptics()
     local function buildSight(parent)
         parent:ClearAllChildren()
         local style,l,g,w=opt.reticle,opt.length,opt.gap,opt.weight
-        local color=palette[opt.crossColor]
+        local color=unified or palette[opt.crossColor]
         local function stroke(x,y,s,h,angle,ring)
             local p=tile(parent,x,y,s,h,color)
             p.AnchorPoint=mid
@@ -4254,7 +4356,7 @@ local function installOptics()
         sight.Visible=show and (not native or native.Visible) and (not screen or screen.Visible) or false
         if sight.Visible then sight.Position=ringPosition() end
         if sight.Visible or (panel.Visible and current==views.Crosshair.frame) then
-            local key=table.concat({opt.reticle,opt.crossColor,opt.length,opt.gap,opt.weight,tostring(opt.border)},"/")
+            local key=table.concat({opt.reticle,unified and opt.guiTheme or opt.crossColor,opt.length,opt.gap,opt.weight,tostring(opt.border)},"/")
             if key~=styleKey then
                 buildSight(sight)
                 buildSight(sample)
@@ -4526,12 +4628,12 @@ local function installOptics()
         model.Name="MondayCustomHand"
         local V,N,A=Vector3.new,CFrame.new,CFrame.Angles
         local pi=math.pi
-        local hot=palette[opt.skinColor] or orange
+        local hot=unified or palette[opt.skinColor] or orange
         local dark=rgb(31,34,46)
         local wrap=rgb(62,65,79)
         local steel=rgb(155,177,201)
         local edge=rgb(233,246,255)
-        local goldTrim=hot:Lerp(rgb(255,236,169),.57)
+        local goldTrim=hot:Lerp(unified and edge or rgb(255,236,169),.57)
         local shade=hot:Lerp(dark,.53)
         local function part(cf,x,y,z,c,shape)
             local p=Instance.new(shape=="wedge" and "WedgePart" or "Part")
@@ -4806,12 +4908,12 @@ local function installOptics()
             cache.model,cache.scale,cache.parent,cache.fade=nil,nil,nil,nil
         end
         local function get(cache,name,parent)
-            if cache.model and (cache.name~=name or cache.tint~=opt.skinColor or cache.finish~=opt.finish
+            if cache.model and (cache.name~=name or cache.tint~=(unified or opt.skinColor) or cache.finish~=opt.finish
                 or cache.parent~=parent or cache.model.Parent~=parent) then clear(cache) end
             if not cache.model and name~="Stock" then
                 cache.model=makeItem(name)
                 if cache.model then
-                    cache.name,cache.tint,cache.finish,cache.parent=name,opt.skinColor,opt.finish,parent
+                    cache.name,cache.tint,cache.finish,cache.parent=name,unified or opt.skinColor,opt.finish,parent
                     cache.model.Parent=parent
                     return cache.model,true
                 end
@@ -5396,7 +5498,7 @@ function fx.installInterface()
     local function layoutHud(w,h)
         local scale=opt.hudScale*.01
         local theme=cs.p
-        local accent=opt.hudFollow and theme[4] or palette[opt.hudAccent] or orange
+        local accent=unified or opt.hudFollow and theme[4] or palette[opt.hudAccent] or orange
         if w~=lastW or h~=lastH or scale~=lastScale or opt.barScale~=lastBar
             or opt.keysScale~=lastKeys or opt.speedScale~=lastSpeed
             or opt.barWidth~=oldBW or opt.keysWidth~=oldKW or opt.speedWidth~=oldSW then

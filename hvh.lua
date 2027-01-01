@@ -1,4 +1,4 @@
--- Monday HvH 3.8 | client Luau
+-- Monday HvH 3.9 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -149,7 +149,7 @@ local function text(parent,title,x,y,w,h,size,button)
     end
     return obj
 end
-local panel=tile(cfg.controls,0,0,258,253,rgb(18,20,26),.048)
+local panel=tile(cfg.controls,0,0,386,303,rgb(18,20,26),.043)
 local cs={step=cfg.pc and 35 or 41,paint={},names={"Amber","Frost","Jade","Iris","Rose","Carbon"}}
 cs.colors={
     Amber={rgb(21,22,26),rgb(32,34,40),rgb(59,47,34),rgb(255,180,72)},
@@ -185,87 +185,103 @@ panel.Position=UDim2.fromScale(.5,.5)
 cs.tint(panel,"BackgroundColor3",1)
 cs.tint(make("UIStroke",panel,{Transparency=.66,Thickness=1}),"Color",4)
 local scale=make("UIScale",panel,{Scale=1})
-local title=text(panel,"Monday",31,3,119,32,16)
+panel.AutoLocalize=false
+cs.pitch=cfg.pc and 34 or 37
+cs.width,cs.height=386,65+7*cs.pitch
+panel.Size=px(cs.width,cs.height)
+do
+    local brand=text(panel,"Monday",33,5,87,34,16)
+    brand.Font=Enum.Font.GothamBold
+    brand.TextColor3=cs.fg
+    for i=0,1 do
+        local slash=tile(panel,15+6*i,16,4,13,cs.fg,.24)
+        slash.Rotation=18
+        cs.tint(slash,"BackgroundColor3",4)
+    end
+    local divider=tile(panel,126,12,1,cs.height-24,cs.dim)
+    divider.BackgroundTransparency=.84
+end
+local title=text(panel,"Combat",139,5,133,34,15)
 title.Font=Enum.Font.GothamBold
 title.TextColor3=cs.fg
-for i=0,1 do
-    local slash=tile(panel,14+6*i,13,4,13,cs.fg,.24)
-    slash.Rotation=18
-    cs.tint(slash,"BackgroundColor3",4)
-end
-local close=text(panel,"×",219,3,31,32,20,true)
+title.TextTruncate=Enum.TextTruncate.AtEnd
+local close=text(panel,"×",346,5,33,34,21,true)
 close.TextColor3=cs.dim
-cs.themes=text(panel,"Themes",155,5,62,28,11,true)
+cs.themes=text(panel,"Themes",277,8,64,28,11,true)
 cs.themes.BackgroundTransparency=0
 cs.tint(cs.themes,"BackgroundColor3",3)
 cs.tint(cs.themes,"TextColor3",4)
 local fab=text(cfg.controls,"",20,86,46,46,20,true)
 fab.Visible=not cfg.pc
 fab.ZIndex=6
-fab.BackgroundColor3=rgb(29,18,10)
+fab.Name="MondayLauncher"
 fab.BackgroundTransparency=0
-make("UIStroke",fab,{Color=orange,Thickness=1})
--- Monday-10.0.lua / MondayMark, orange launcher
+cs.tint(fab,"BackgroundColor3",1)
+cs.tint(make("UIStroke",fab,{Thickness=1.4,Transparency=.12}),"Color",4)
+-- Layered local vector art. Nothing is downloaded or rebuilt on theme changes.
 do
-    local ink,white=orange,rgb(255,180,33)
-    local function monogram(parent,x,y,size)
-        local logo=tile(parent,x,y,size,size,ink)
-        logo.BackgroundTransparency=1
-        local k=size/28
-        local bars={}
-        local function segment(ax,ay,bx,by)
-            local dx,dy=bx-ax,by-ay
-            local line=tile(logo,0,0,(math.sqrt(dx*dx+dy*dy)+4)*k,4.5*k,ink)
-            line.AnchorPoint=Vector2.new(.5,.5)
-            line.Position=px((ax+bx)*k*.5,(ay+by)*k*.5)
-            line.Rotation=math.deg(math.atan2(dy,dx))
-            table.insert(bars,line)
-        end
-        segment(3,22,7,7)
-        segment(7,7,13,17)
-        segment(13,17,20,7)
-        segment(20,7,24,22)
-        local dot=tile(logo,11*k,1*k,4*k,4*k,white)
-        bars[2].BackgroundColor3=rgb(255,87,8)
+    local snow=rgb(248,250,255)
+    local function shape(parent,x,y,w,h,c,angle,z,alpha,r)
+        local part=tile(parent,x,y,w,h,c,r or .5)
+        part.Rotation=angle or 0
+        part.ZIndex=z or 1
+        part.BackgroundTransparency=alpha or 0
+        part.Active=false
+        return part
     end
-    monogram(fab,9,9,28)
-end
--- Keep the winter badge on the mobile launcher.
-do
-    local snow,blue,red,berry=rgb(251,253,255),rgb(185,219,248),rgb(231,46,60),rgb(167,23,46)
-    local function soft(p,x,y,w,h,c,a,z)
-        local q=tile(p,x,y,w,h,c)
-        q.Rotation=a or 0
-        q.ZIndex=z or 2
-        return q
+    local function knit(parent,x,y,w,h,a,z,r)
+        return cs.tint(shape(parent,x,y,w,h,cs.p[4],a,z,0,r),"BackgroundColor3",4)
     end
-    local cap=soft(fab,-2,-16,32,24,snow,-22)
-    cap.BackgroundTransparency=1
-    soft(cap,5,4,23,16,berry,-23)
-    soft(cap,11,2,21,11,red,12)
-    soft(cap,3,7,22,14,red,-20)
-    soft(cap,8,6,12,3,rgb(255,107,94),-23)
-    soft(cap,24,4,9,12,red,-24)
-    soft(cap,0,16,29,9,blue)
-    soft(cap,0,15,29,8,snow)
-    for j=0,4 do soft(cap,1+j*5,14+(j%2),8,8,snow) end
-    soft(cap,25,11,11,11,blue)
-    soft(cap,25,10,10,10,snow)
-    soft(fab,35,29,2,10,snow,0)
-    soft(fab,31,33,10,2,snow,0)
+    local function shade(part,lo,hi)
+        make("UIGradient",part,{Color=ColorSequence.new(lo,hi),Rotation=72})
+    end
+    local rim=shape(fab,3,3,40,40,snow,0,1,1)
+    cs.tint(make("UIStroke",rim,{Thickness=1,Transparency=.76}),"Color",4)
+    local function stroke(ax,ay,bx,by)
+        local dx,dy=bx-ax,by-ay
+        local p=knit(fab,(ax+bx)*.5,(ay+by)*.5,math.sqrt(dx*dx+dy*dy)+4,4.2,math.deg(math.atan2(dy,dx)),2)
+        p.AnchorPoint=mid
+        return p
+    end
+    stroke(12,33,16,19)
+    shade(stroke(16,19,23,28),snow,rgb(188,180,185))
+    stroke(23,28,30,19)
+    stroke(30,19,34,33)
+    knit(fab,21.5,16,3,3,45,2,.14)
+    -- Tilted wool beanie with a folded ribbed cuff, chevron stitches and woven label.
+    local cap=shape(fab,-3,-13,40,26,snow,-19,4,1)
+    cap.Name="MondayKnit"
+    local crown=knit(cap,4,1,32,24,0,2)
+    shade(crown,snow,rgb(125,128,145))
+    shape(cap,9,4,8,2,snow,-27,3,.65)
+    for i=0,5 do
+        local x=7+i*4.6
+        shape(cap,x,10,1.35,3.4,snow,-35,3,.22)
+        shape(cap,x+1.7,10,1.35,3.4,snow,35,3,.22)
+    end
+    shape(cap,1,17,38,10,cs.black,0,4,.55,.38)
+    local cuff=knit(cap,1,15,38,10,0,5,.38)
+    shade(cuff,rgb(207,210,222),rgb(126,127,141))
+    for j=0,10 do shape(cap,3+j*3.2,16.5,1.2,7,snow,0,6,.64) end
+    shape(cap,1,14.5,38,2,snow,0,7,.17)
+    shape(cap,22,15,10,10,cs.black,0,8,.05,.2)
+    for j=0,1 do knit(cap,25+j*3,17,1.6,6,16,9) end
+    local pom=shape(cap,14,-6,11,11,snow,0,5)
+    for i=0,8 do
+        local a=i*2*math.pi/9
+        shape(pom,3.6+4.45*math.cos(a),3.6+4.45*math.sin(a),3.8,3.8,snow)
+    end
+    cs.watch(function(p) pom.BackgroundColor3=snow:Lerp(p[4],.18) end)
 end
 local saveProfile=function() end
 local buttonX,buttonY
 local function layout()
     local s=gui.AbsoluteSize
-    scale.Scale=math.clamp(math.min((s.X-14)/258,(s.Y-14)/panel.Size.Y.Offset),.1,1)
-    if buttonX and buttonY and s.X>46 and s.Y>46 then
-        fab.Position=px(math.floor(buttonX*(s.X-46)+.5),math.floor(buttonY*(s.Y-46)+.5))
-        return
-    end
-    if s.X<=46 or s.Y<=46 then return end
-    fab.Position=px(math.clamp(fab.Position.X.Offset,0,math.max(0,s.X-46)),
-        math.clamp(fab.Position.Y.Offset,0,math.max(0,s.Y-46)))
+    scale.Scale=math.clamp(math.min((s.X-14)/cs.width,(s.Y-14)/cs.height),.1,1)
+    if s.X<60 or s.Y<75 then return end
+    local x=buttonX and buttonX*(s.X-46) or fab.Position.X.Offset
+    local y=buttonY and buttonY*(s.Y-46) or fab.Position.Y.Offset
+    fab.Position=px(math.floor(math.clamp(x,8,s.X-49)+.5),math.floor(math.clamp(y,24,s.Y-49)+.5))
 end
 layout()
 on(gui:GetPropertyChangedSignal("AbsoluteSize"),layout)
@@ -318,18 +334,38 @@ local function group(content)
     -- Leave the header and tabs outside the scrolling area. The 234px rows
     -- retain their original dimensions, with a separate gutter for the thumb.
     local list=make("ScrollingFrame",panel,{BackgroundTransparency=1,BorderSizePixel=0,
-        Position=px(12,49),Size=px(241,222),CanvasSize=px(0,content or 0),
+        Position=px(139,46),Size=px(241,cs.height-56),CanvasSize=px(0,content or 0),
         ScrollingDirection=Enum.ScrollingDirection.Y,ScrollBarThickness=3,
         ScrollBarImageColor3=orange,ScrollBarImageTransparency=.22,
         ElasticBehavior=Enum.ElasticBehavior.Never,ClipsDescendants=true,
         Active=true,Visible=false})
     return cs.tint(list,"ScrollBarImageColor3",4)
 end
-local home=group(5*cs.step)
-local visuals=group(7*cs.step)
-local effects=group(6*cs.step)
-local more=group(6*cs.step)
-local style=group(4*cs.step+130)
+-- Menu order is independent of the stable settings / bind identifiers.
+cs.tabs={
+    {"Combat",{"aim","box","anti","fakeLag"}},
+    {"Movement",{"hop","strafe"}},
+    {"Render",{"esp","cross","tracers","lines","world","sky","fog","atmosphere"}},
+    {"Other",{"interface","third","dynamic","customFov","hands","sound"}},
+    {"Cosmetics",{"skin","hats","customHand","trails","jumpFX","killFX"}},
+    {"Configs",{}},
+    {"Editors",{}}
+}
+cs.byName,cs.tabNames,cs.slots={},{},{}
+for _,section in ipairs(cs.tabs) do
+    local name,keys=section[1],section[2]
+    local list=group(#keys*cs.step)
+    list.Name=name
+    section.page=list
+    cs.byName[name]=list
+    cs.tabNames[list]=name
+    for n,k in ipairs(keys) do cs.slots[k]={list,n-1} end
+end
+local home=cs.byName.Combat
+local style=cs.byName.Cosmetics
+local more=cs.byName.Editors
+style.CanvasSize=px(0,6*cs.step+130)
+more.CanvasSize=px(0,138)
 local refreshers,widgets={},{}
 local function toggle(key)
     opt[key]=not opt[key]
@@ -351,27 +387,21 @@ for k,v in pairs(opt) do fx.defaults[k]=v end
 local menu=home
 local current=home
 home.Visible=true
-local function view(page,name,height)
+local function view(page,name)
     endSlide()
     current.Visible=false
     current=page
-    title.Text=name
-    close.Text=page==menu and "×" or "‹"
     local main=page==menu
-    local limit=5*cs.step+78
-    local h=main and limit or math.min(limit,height-10)
+    title.Text=main and cs.tabNames[page] or name
+    title.Size=px(main and 133 or 202,34)
+    close.Text=main and "×" or "‹"
     cs.themes.Visible=main
     if cs.status then cs.status.Visible=main end
-    title.Size=px(main and 119 or 172,32)
-    title.TextTruncate=Enum.TextTruncate.AtEnd
-    local top=main and 72 or 40
-    panel.Size=px(258,h)
-    page.Size=px(241,h-top-6)
-    for tab,bar in pairs(nav) do bar.Visible=main and tab==page end
+    for _,paint in pairs(nav) do paint(cs.p) end
     layout()
-    page.Position=px(12,top+3)
+    page.Position=px(139,49)
     page.Visible=true
-    animate(page,{Position=px(12,top)})
+    animate(page,{Position=px(139,46)})
     saveProfile()
 end
 on(close.Activated,function()
@@ -478,21 +508,61 @@ local function options(parent,y,key,names)
     end
     refresh()
 end
-for _,tab in ipairs({home,visuals,effects,more,style}) do
-    local bar=make("Frame",panel,{Position=px(12,39),Size=px(234,29),
-        BackgroundTransparency=1,Visible=false})
-    nav[tab]=bar
-    for i,entry in ipairs({{home,"Play"},{visuals,"Visuals"},{effects,"FX"},{more,"More"},{style,"Style"}}) do
-        local active=tab==entry[1]
-        local btn=text(bar,entry[2],(i-1)*47,0,46,29,11,true)
-        btn.TextColor3=cs.dim
-        if active then
-            cs.tint(btn,"TextColor3",4)
-            cs.tint(tile(btn,6,26,34,2,cs.fg),"BackgroundColor3",4)
-            btn.Font=Enum.Font.GothamBold
+-- A single persistent rail remains accessible inside module settings.
+do
+    local function glyph(parent,i)
+        local parts={}
+        local function bar(x,y,w,h,a)
+            local b=tile(parent,x,y,w,h,cs.dim,.38)
+            b.Rotation=a or 0
+            parts[#parts+1]=b
         end
-        on(btn.Activated,function() menu=entry[1] view(menu,"Monday",322) end)
+        if i==1 then
+            bar(7,0,2,5) bar(7,11,2,5) bar(0,7,5,2) bar(11,7,5,2) bar(7,7,2,2)
+        elseif i==2 then
+            for x=1,8,7 do bar(x,4,8,2,46) bar(x,9,8,2,-46) end
+        elseif i==3 then
+            bar(1,2,14,2) bar(1,10,14,2) bar(1,3,2,8) bar(13,3,2,8) bar(5,13,6,2)
+        elseif i==4 then
+            for x=2,10,8 do for y=2,10,8 do bar(x,y,5,5) end end
+        elseif i==5 then
+            bar(7,0,2,16) bar(0,7,16,2) bar(3,7,10,2,45) bar(3,7,10,2,-45)
+        elseif i==6 then
+            bar(1,3,6,2) bar(1,5,14,2) bar(1,6,2,7) bar(13,6,2,7) bar(1,12,14,2)
+        else
+            for n=0,2 do bar(1,2+n*5,14,1.5) bar(n==1 and 10 or 4,1+n*5,3,4) end
+        end
+        return parts
     end
+    for i,section in ipairs(cs.tabs) do
+        local page=section.page
+        local y=46+(i-1)*cs.pitch+(i>=6 and 9 or 0)
+        local b=text(panel,"",8,y,111,cs.pitch-3,12,true)
+        b.Name=section[1].."Tab"
+        local bg=tile(b,0,0,111,cs.pitch-3,cs.p[3],.22)
+        local tick=tile(bg,0,7,3,cs.pitch-17,cs.p[4])
+        local label=text(b,section[1],32,0,78,cs.pitch-3,12)
+        local symbol=tile(b,9,(cs.pitch-19)*.5,16,16,cs.fg)
+        symbol.BackgroundTransparency=1
+        local parts=glyph(symbol,i)
+        nav[page]=function(p)
+            local active=menu==page
+            local color=active and p[4] or cs.dim
+            bg.Visible=active
+            bg.BackgroundColor3=p[3]
+            tick.BackgroundColor3=color
+            label.TextColor3=color
+            label.Font=active and Enum.Font.GothamBold or Enum.Font.GothamMedium
+            for _,part in ipairs(parts) do part.BackgroundColor3=color end
+        end
+        cs.watch(nav[page])
+        on(b.Activated,function()
+            menu=page
+            view(page,section[1])
+        end)
+    end
+    local sep=tile(panel,14,46+5*cs.pitch+3,99,1,cs.dim)
+    sep.BackgroundTransparency=.83
 end
 local palette={Orange=orange,Mint=rgb(110,239,201),Red=rgb(255,76,85),Blue=rgb(87,174,255),Gold=gold,
     Pink=rgb(255,107,215),White=Color3.new(1,1,1)}
@@ -606,7 +676,7 @@ local function installProfile()
     local prefix="MondayHvH_"..tostring(cfg.place).."_"..tostring(me.UserId).."_"
     local rev,slot=0,0
     local available=type(readfile)=="function" and type(writefile)=="function"
-    local status=text(panel,"",109,7,43,24,9)
+    local status=text(panel,"",229,10,43,24,9)
     cs.status=status
     status.TextXAlignment=Enum.TextXAlignment.Right
     local function report(ok)
@@ -671,7 +741,8 @@ local function installProfile()
             end
         end
         if opt.dynamic or opt.skin then opt.third=true end
-        if data.tab=="Style" then menu=style elseif data.tab=="More" then menu=more elseif data.tab=="Visuals" then menu=visuals elseif data.tab=="FX" then menu=effects end
+        local legacy={Play="Combat",Visuals="Render",Style="Cosmetics",FX="Render",More="Other"}
+        menu=cs.byName[data.tab] or cs.byName[legacy[data.tab]] or home
         if not cfg.pc and type(data.open)=="boolean" then panel.Visible=data.open end
     end
     local best
@@ -689,7 +760,7 @@ local function installProfile()
         dirty=false
         local nextSlot=slot==1 and 2 or 1
         local ok=pcall(function()
-            local payload={schema=1,colorRevision=1,rev=rev+1,options=opt,binds=binds,tab=menu==style and "Style" or menu==more and "More" or menu==effects and "FX" or menu==visuals and "Visuals" or "Play",
+            local payload={schema=1,colorRevision=1,rev=rev+1,options=opt,binds=binds,tab=cs.tabNames[menu],
                 page=current~=menu and title.Text or "",open=editing or fx.hudEditing or panel.Visible,x=buttonX,y=buttonY}
             writefile(prefix..nextSlot..".json",json:JSONEncode(payload))
             local check=readSlot(nextSlot)
@@ -717,8 +788,12 @@ local function installProfile()
     return function(views)
         if best and best.page=="Shot Aim" then best.page="Silent Aim" end
         local page=best and views[best.page]
-        if page and page.tab==menu then view(page.frame,best.page,page.height)
-        else view(menu,"Monday",322) end
+        if page then
+            menu=page.tab
+            view(page.frame,best.page)
+        else
+            view(menu,cs.tabNames[menu])
+        end
         ready=true
         if not best or not best.colorRevision then saveProfile() end
     end
@@ -824,36 +899,17 @@ local function handPicker(parent,y,compact)
     cs.watch(picker.refresh)
     return y+height+5
 end
-handPicker(style,4*cs.step,true)
+handPicker(style,6*cs.step,true)
 local preview,info,sample
 local fxStatus
 for i,def in ipairs(pages) do
-    local isLag=def[2]=="fakeLag"
     local isTrace=def[2]=="tracers"
-    local tab,slot
-    if def[2]=="atmosphere" then tab,slot=visuals,0
-    elseif def[2]=="interface" then tab,slot=visuals,6
-    elseif def[2]=="hats" then tab,slot=style,3
-    elseif def[2]=="skin" then tab,slot=style,2
-    elseif isLag or isTrace then tab,slot=effects,isLag and 4 or 5
-    elseif i>=19 then tab,slot=style,i-19
-    elseif i>=15 then tab,slot=more,i-14
-    elseif i>=11 then tab,slot=effects,i-11
-    elseif i>=6 then tab,slot=visuals,i-5
-    else tab,slot=home,i-1 end
+    local tab,slot=table.unpack(cs.slots[def[2]])
     local row=switch(tab,slot*cs.step,def[1],def[2],true)
     local gear=text(row,"⚙",196,0,38,cs.step-3,17,true)
     gear.TextColor3=cs.dim
     local page=group()
     local y=0
-    if def[2]=="interface" then
-        local btn=text(page,"Edit HUD",0,y,234,38,14,true)
-        btn.BackgroundTransparency=0
-        cs.tint(btn,"BackgroundColor3",4)
-        btn.TextColor3=cs.black
-        fx.editHud=btn
-        y=y+44
-    end
     if def[2]=="skin" then
         local card=cs.surface(page,0,132)
         local viewport=make("ViewportFrame",card,{Size=px(228,128),Position=px(3,2),
@@ -901,7 +957,7 @@ for i,def in ipairs(pages) do
         fxStatus.TextXAlignment=Enum.TextXAlignment.Center
         y=y+24
     end
-    if tab==effects and not isLag then
+    if isTrace or def[2]=="lines" or def[2]=="trails" or def[2]=="killFX" or def[2]=="jumpFX" then
         local test=text(page,(isTrace or def[2]=="lines" or def[2]=="trails") and "Preview  •  4 s" or "Preview",0,y,234,38,14,true)
         test.BackgroundTransparency=0
         cs.tint(test,"BackgroundColor3",4)
@@ -1023,8 +1079,9 @@ do
         end
         slots[i]=t
     end
-    local page=group(264)
-    views.Configs={frame=page,height=321,tab=more}
+    local page=cs.byName.Configs
+    page.CanvasSize=px(0,264)
+    views.Configs={frame=page,tab=page}
     local function btn(p,label,x,y,w,accent)
         local b=text(p,label,x,y,w,34,13,true)
         b.BackgroundTransparency=0
@@ -1032,8 +1089,6 @@ do
         b.TextColor3=accent and cs.black or cs.fg
         return b
     end
-    local entry=btn(more,"Configs     /     Save  &  Share",0,0,234,true)
-    entry.Size=px(234,cs.step-3)
     local function field(y,h,hint)
         local b=make("TextBox",page,{Position=px(0,y),Size=px(234,h),BackgroundColor3=slate,
             BorderSizePixel=0,TextColor3=white,Font=Enum.Font.GothamMedium,TextSize=13,
@@ -1091,7 +1146,6 @@ do
             if not ok then pending=nil say("Check code or storage",true) end
         end)
     end
-    click(entry,function() selectSlot(0) view(page,"Configs",321) end)
     click(prev,function() selectSlot(-1) end)
     click(nextBtn,function() selectSlot(1) end)
     click(save,function()
@@ -1146,10 +1200,19 @@ finishProfile(views)
 -- Bind positions are fractions of the usable area after subtracting the button size.
 do
     local buttons,selected,holding,waiting={},1,nil,false
-    local open=text(more,"Edit binds",0,5*cs.step,234,cs.step-3,13,true)
-    open.BackgroundTransparency=0
-    cs.tint(open,"BackgroundColor3",4)
-    open.TextColor3=cs.black
+    local function editorButton(y,label,description)
+        local card=cs.surface(more,y,62)
+        local heading=text(card,label,13,5,182,26,14)
+        heading.Font=Enum.Font.GothamBold
+        cs.tint(heading,"TextColor3",4)
+        text(card,description,13,30,198,23,11).TextColor3=cs.dim
+        cs.tint(text(card,"›",208,0,22,62,23),"TextColor3",4)
+        local hit=text(card,"",0,0,234,62,12,true)
+        hit.Name=label
+        return hit
+    end
+    local open=editorButton(0,"Edit binds","Keys, size and button positions")
+    fx.editHud=editorButton(70,"Edit HUD","Watermark, Hotkeys and speed")
     local dock=tile(cfg.controls,0,0,316,98,ink,.26)
     dock.AnchorPoint=Vector2.new(.5,0)
     dock.Position=UDim2.new(.5,0,0,12)
@@ -1343,8 +1406,8 @@ do
 
         -- A local readout of the last physical click. Do not consume input,
         -- call weapon handlers, or synthesize extra presses.
-        more.CanvasSize=px(0,6*cs.step+67)
-        local report=cs.surface(more,6*cs.step,62)
+        more.CanvasSize=px(0,207)
+        local report=cs.surface(more,140,62)
         local click=text(report,"LMB  /  No click yet",12,2,214,19,12)
         local equip=text(report,"",12,21,214,18,11)
         local response=text(report,"",12,39,214,18,11)

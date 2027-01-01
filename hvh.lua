@@ -1,4 +1,4 @@
--- Monday HvH 4.1 | client Luau
+-- Monday HvH 4.2 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -47,7 +47,7 @@ local opt={aim=false,ring=true,radius=70,part="Head",chance=100,bots=true,
     trails=false,trailStyle="Neon",trailColor="Orange",trailRainbow=false,
     trailWidth=1,trailLife=.8,trailFlow=1,trailOpacity=90,
     cross=false,reticle="Classic",crossColor="Gold",length=7,gap=3,weight=2,border=true,
-    anti=false,yawMode="HvH",yawOffset=0,pitchMode="Down",swing=48,tempo=3,pauseShot=true,poseMeter=true,sharePitch=true,fpPose=true,bodyLean=16,
+    anti=false,yawMode="HvH",yawOffset=0,pitchMode="Down",swing=48,tempo=3,pauseShot=true,sharePitch=true,fpPose=true,bodyLean=16,
     customFov=false,screenFov=90,keepScope=true,
     fakeLag=false,lagMode="Pulse",lagMs=120,lagRun=320,lagAfter=180,lagBox=true,
     lagSize=1,lagLine=3,lagFill=10,lagColor="Orange",
@@ -59,7 +59,8 @@ local opt={aim=false,ring=true,radius=70,part="Head",chance=100,bots=true,
     finish="Neon",skinScale=1,skinTilt=0,stockScope=true,
     guiTheme="Amber",interface=true,watermark=true,hotkeys=true,hudSpeed=true,hudScale=100,hudAccent="Orange",hudFollow=true,
     barScale=100,keysScale=100,speedScale=100,barWidth=236,keysWidth=112,speedWidth=136,
-    systemSounds=true,sysVolume=30,sysPitch=1,sysOn="Drop",sysOff="Velvet",
+    noRender=false,hideScope=true,
+    systemSounds=false,sysVolume=30,sysPitch=1,sysOn="Drop",sysOff="Velvet",
     sysTab="Click",sysOpen="Glass",sysClose="Wood",sysControl="Click",sysEditor="Pulse",
     hands=false,depth=.35,horiz=0,vert=0,roll=0,keepHands=true}
 local connections={}
@@ -100,8 +101,8 @@ if cfg.pc then
 end
 local tween=game:GetService("TweenService")
 local mid=Vector2.new(.5,.5)
-local function animate(obj,props)
-    tween:Create(obj,TweenInfo.new(.16,Enum.EasingStyle.Quad,Enum.EasingDirection.Out),props):Play()
+local function animate(obj,props,duration)
+    tween:Create(obj,TweenInfo.new(duration or .16,Enum.EasingStyle.Quad,Enum.EasingDirection.Out),props):Play()
 end
 local function gradient(obj,a,b)
     make("UIGradient",obj,{Color=ColorSequence.new(a,b),Rotation=35})
@@ -376,7 +377,7 @@ end
 cs.tabs={
     {"Combat",{"aim","box","anti","fakeLag"}},
     {"Movement",{"hop","strafe"}},
-    {"Render",{"esp","cross","tracers","lines","world","sky","fog","atmosphere"}},
+    {"Render",{"esp","cross","noRender","tracers","lines","world","sky","fog","atmosphere"}},
     {"Other",{"interface","systemSounds","third","dynamic","customFov","hands","sound"}},
     {"Cosmetics",{"skin","hats","customHand","trails","jumpFX","killFX"}},
     {"Configs",{}},
@@ -686,7 +687,7 @@ local pages={
         {"Pitch","pitchMode",{"Down","Level","Up","Jitter","Natural"}},
         {"Yaw offset","yawOffset",-180,180,5,"°"},{"Amplitude","swing",0,180,2,"°"},
         {"Speed","tempo",.5,10,.5," Hz"},{"Body lean","bodyLean",0,28,1,"°"},{"Pause on shot","pauseShot"},
-        {"First person","fpPose"},{"Pose indicator","poseMeter"},{"Share pitch","sharePitch"}}},
+        {"First person","fpPose"},{"Share pitch","sharePitch"}}},
     {"Custom FOV","customFov",{{"Camera FOV","screenFov",40,120,1,"°"},{"Keep scope zoom","keepScope"}}},
     {"Hands","hands",{{"Distance","depth",-1,2,.05},{"Horizontal","horiz",-1,1,.05},
         {"Vertical","vert",-1,1,.05},{"Roll","roll",-45,45,1,"°"},{"Reset in scope","keepHands"}}},
@@ -727,7 +728,8 @@ local pages={
         {"Volume","sysVolume",0,100,5,"%"},{"Pitch","sysPitch",.65,1.6,.05,"×"},
         {"Module on","sysOn",{"Click","Glass","Drop","Velvet","Pulse","Wood","Off"}},
         {"Module off","sysOff",{}},{"Tabs","sysTab",{}},{"Menu open","sysOpen",{}},
-        {"Menu close","sysClose",{}},{"Controls","sysControl",{}},{"Editors","sysEditor",{}}}}
+        {"Menu close","sysClose",{}},{"Controls","sysControl",{}},{"Editors","sysEditor",{}}}},
+    {"NoRender","noRender",{{"Оверлей прицела","hideScope"}}}
 }
 for i=4,9 do pages[27][3][i][3]=pages[27][3][3][3] end
 pages[20][3][2][3]=pages[20][3][1][3]
@@ -758,6 +760,8 @@ local function installProfile()
     end
     local function restore(data)
         local saved=data.options
+        -- Earlier autosaves included the old default even when the user never chose it.
+        if data.soundRevision~=1 then saved.systemSounds=false end
         if type(saved.guiTheme)=="string" and cs.colors[saved.guiTheme] then opt.guiTheme=saved.guiTheme end
         -- 1.6–1.8 stored every default as a value. Migrate matching colors just once.
         if not data.colorRevision then
@@ -822,7 +826,7 @@ local function installProfile()
         dirty=false
         local nextSlot=slot==1 and 2 or 1
         local ok=pcall(function()
-            local payload={schema=1,colorRevision=1,rev=rev+1,options=opt,binds=binds,tab=cs.tabNames[menu],
+            local payload={schema=1,colorRevision=1,soundRevision=1,rev=rev+1,options=opt,binds=binds,tab=cs.tabNames[menu],
                 page=current~=menu and title.Text or "",open=editing or fx.hudEditing or panel.Visible,x=buttonX,y=buttonY}
             writefile(prefix..nextSlot..".json",json:JSONEncode(payload))
             local check=readSlot(nextSlot)
@@ -857,7 +861,7 @@ local function installProfile()
             view(menu,cs.tabNames[menu])
         end
         ready=true
-        if not best or not best.colorRevision then saveProfile() end
+        if not best or not best.colorRevision or best.soundRevision~=1 then saveProfile() end
     end
 end
 local finishProfile=installProfile()
@@ -1100,6 +1104,8 @@ do
         for k in pairs(data) do assert(k=="o" or k=="b") end
         local options,buttons,used,count={},{},{},0
         for k,v in pairs(fx.defaults) do options[k]=v end
+        -- Older MON3 exports may contain the retired orientation display preference.
+        if type(data.o.poseMeter)=="boolean" then data.o.poseMeter=nil end
         for k,v in pairs(data.o) do options[k]=checked(k,v) end
         if options.dynamic or options.skin then options.third=true end
         for k,b in pairs(data.b) do
@@ -4222,6 +4228,18 @@ local function installOptics()
     end
     local sight=make("Frame",gui,{Name="MondayReticle",Size=px(0,0),ZIndex=2,BackgroundTransparency=1,Visible=false})
     local styleKey,mask,hudRef,scope,aiming
+    -- GunHud.SetAiming owns Scope.Visible and the reticle fade. Only mask
+    -- its drawing, leaving the scoped state, FOV and CodeCrosshair untouched.
+    local scopeMask
+    local function maskScope(target)
+        if scopeMask and (not target or scopeMask.Parent~=target) then
+            scopeMask:Destroy()
+            scopeMask=nil
+        end
+        if target and not scopeMask then
+            scopeMask=make("UIScale",target,{Name="MondayScopeMask",Scale=0})
+        end
+    end
     local function unmask()
         if mask then mask:Destroy() mask=nil end
     end
@@ -4296,45 +4314,6 @@ local function installOptics()
         part.CFrame=CFrame.new(cf.Position+basis:VectorToWorldSpace(shift))*basis*rotation*basis:Inverse()*cf.Rotation
         appliedPose=part.CFrame
     end
-    -- This meter measures local orientation only.
-    local monitor,needle,caption
-    local function showPose(cam,char,visibleTorso)
-        if not opt.poseMeter or not char or char~=posedChar or not opt.anti or not cam then
-            if monitor then monitor.Visible=false end
-            return
-        end
-        local root=char:FindFirstChild("HumanoidRootPart")
-        if not root then if monitor then monitor.Visible=false end return end
-        if not monitor then
-            monitor=tile(gui,0,0,150,38,ink)
-            monitor.BackgroundTransparency=.14
-            monitor.AnchorPoint=Vector2.new(.5,1)
-            monitor.Position=UDim2.new(.5,0,1,-22)
-            monitor.ZIndex=2
-            make("UIStroke",monitor,{Thickness=1,Color=orange,Transparency=.48})
-            local disc=tile(monitor,4,4,30,30,slate)
-            needle=make("Frame",disc,{BackgroundTransparency=1,Size=px(30,30)})
-            tile(needle,14,5,2,18,gold)
-            tile(needle,9,8,9,2,gold).Rotation=-48
-            tile(needle,12,8,9,2,gold).Rotation=48
-            tile(needle,13,19,4,4,orange)
-            caption=text(monitor,"",41,0,106,38,12)
-            caption.TextColor3=gold
-        end
-        local r,c=root.CFrame.RightVector,cam.CFrame.RightVector
-        local heading=math.atan2(-r.Z,r.X)
-        if visibleTorso then
-            local forward=visibleTorso.CFrame.LookVector
-            heading=math.atan2(-forward.X,-forward.Z)
-        end
-        local y=math.deg(heading-math.atan2(-c.Z,c.X))
-        y=math.floor(y+.5)%360
-        if y>180 then y=y-360 end
-        local p=math.floor(math.deg(bodyPitch)+.5)
-        monitor.Visible=true
-        needle.Rotation=-y
-        caption.Text=string.format("Y %d°  P %d°",y,p)
-    end
     local function renderHands(cam,scoped)
         local useHands=opt.hands and not (opt.keepHands and scoped)
         if opt.anti and posedChar==me.Character and opt.fpPose and not scoped then
@@ -4345,16 +4324,18 @@ local function installOptics()
         if dead then return end
         local cam=workspace.CurrentCamera
         local live=(opt.customFov or opt.hands or opt.cross or opt.anti or opt.dynamic or opt.customHand) and active(cam,me.Character)
-        local overlay=live and pg:FindFirstChild("GunOverlay")
-        if overlay~=hudRef then
+        local hide=opt.noRender and opt.hideScope
+        local overlay=(live or hide) and pg:FindFirstChild("GunOverlay")
+        if overlay~=hudRef or (overlay and (not scope or not scope:IsDescendantOf(overlay))) then
             hudRef=overlay
             scope=overlay and overlay:FindFirstChild("Scope",true)
+            if scope and not scope:IsA("GuiObject") then scope=nil end
         end
         local scoped=aiming or (scope and scope.Parent and scope.Visible)
+        maskScope(hide and overlay and overlay.Enabled and scope and scope.Visible and scope or nil)
         fx.scoped=scoped==true
         cameraFov(cam,live and opt.customFov and not (opt.keepScope and scoped))
         if live and not opt.third then renderHands(cam,scoped) end
-        if not opt.third or not live then showPose(cam,live and me.Character) end
         reticle(live,overlay)
     end
     run:BindToRenderStep(token.."ResetHands",Enum.RenderPriority.Camera.Value-1,removeOffset)
@@ -4926,7 +4907,6 @@ local function installOptics()
         if fx.winterFrame then fx.winterFrame() end
         if dead or not opt.third or not char or not savedCam or savedCam~=workspace.CurrentCamera then
             clearGun()
-            if opt.third and monitor then monitor.Visible=false end
             return
         end
         if not cfg.noGameImports and poseState and poseState.LocalFirstPerson==true and not table.isfrozen(poseState) then
@@ -4935,7 +4915,7 @@ local function installOptics()
         end
         local torso=char:FindFirstChild("Torso")
         local root=char:FindFirstChild("HumanoidRootPart")
-        if not torso or not root then clearGun() showPose(savedCam,nil) return end
+        if not torso or not root then clearGun() return end
         local enabled=opt.anti and posedChar==char and not root.Anchored and
             not (opt.pauseShot and char:GetAttribute("IsFiring"))
         local grip=torso:FindFirstChild("ToolGrip")
@@ -4951,7 +4931,6 @@ local function installOptics()
             -- The native tool stays visible unless drawGun installed its replacement.
             drawGun(torso.CFrame,char,weapon)
         end
-        showPose(savedCam,enabled and char,torso)
     end
     run:BindToRenderStep(token.."HeldVisual",Enum.RenderPriority.Last.Value+1,drawCharacter)
     local owner,prior,align,priorGoal,goal
@@ -4964,7 +4943,6 @@ local function installOptics()
     end
     local function release()
         gunOwner,gunGrip,posedChar,gunPose,gunTilted=nil,nil,nil,nil,nil
-        if monitor then monitor.Visible=false end
         clearPose()
         if owner and owner.Parent and owner.AutoRotate==false then owner.AutoRotate=prior end
         if align and align.Parent and align.CFrame==goal then align.CFrame=priorGoal end
@@ -5071,6 +5049,7 @@ local function installOptics()
     local function reset()
         removeOffset()
         cameraFov(nil,false)
+        maskScope(nil)
         unmask()
         stopSharing()
         undo()
@@ -5278,7 +5257,9 @@ function fx.installInterface()
         return line
     end
     local div1,div2=separator(),separator()
-    local keys,ks=plate("MondayHotkeys",opt.keysWidth,30,.18,0,0)
+    local keys,ks=plate("MondayHotkeys",opt.keysWidth,30,.5,0,0)
+    keys.ClipsDescendants=true
+    local keyCorner=keys:FindFirstChildOfClass("UICorner")
     local titleKey=caption(keys,"Hotkeys",8,1,62,28,12,left)
     titleKey.Font=Enum.Font.GothamBold
     local count=caption(keys,"",73,1,32,28,10,right)
@@ -5300,7 +5281,8 @@ function fx.installInterface()
     local short={LeftControl="LCtrl",RightControl="RCtrl",LeftShift="LShift",
         LeftAlt="LAlt",RightAlt="RAlt",Backspace="Bksp",CapsLock="Caps",Return="Enter"}
     local function showBinds(h,scale,accent)
-        if not keys.Visible then
+        local entering=not keys.Visible
+        if entering then
             keys.BackgroundTransparency=.85
             animate(keys,{BackgroundTransparency=.07})
         end
@@ -5321,9 +5303,13 @@ function fx.installInterface()
         local height=n==0 and 30 or 36+visible*22
         local widthChanged=lastWidth~=keyWidth or keys.Size.X.Offset~=keyWidth
         if lastHeight~=height or widthChanged then
+            if keyCorner then
+                local radius=math.min(.5,19/math.min(height,keyWidth))
+                animate(keyCorner,{CornerRadius=UDim.new(radius,0)},.22)
+            end
             local target=px(keyWidth,height)
             if lastHeight==0 or fx.hudEditing or widthChanged then keys.Size=target
-            else animate(keys,{Size=target}) end
+            else animate(keys,{Size=target},.22) end
             lastHeight,lastWidth=height,keyWidth
         end
         line.Visible=n>0
@@ -5331,45 +5317,54 @@ function fx.installInterface()
         titleKey.Size=px(keyWidth-(total>1 and 47 or 16),28)
         titleKey.TextSize=total>1 and keyWidth<108 and 11 or 12
         put(count,total>1 and (page+1).."/"..total or "")
-        for i=1,math.max(visible,#rows) do
-            local row=rows[i]
+        -- Keep rows by module ID. Reordering should move existing labels, not replay their entrance.
+        for _,row in pairs(rows) do row.used=false end
+        for i=1,visible do
+            local def=allKeys[first+i]
+            local id=def[2]
+            local row=rows[id]
             local y=33+(i-1)*22
             if not row then
-                local badge=passive(tile(keys,0,y+2,24,18,accent))
-                badge.BackgroundTransparency=.82
-                row={name=caption(keys,"",7,y,60,22,11,left),badge=badge,
+                local wrap=passive(tile(keys,0,y,keyWidth,22,cs.fg))
+                wrap.Name="Hotkey_"..id
+                wrap.BackgroundTransparency=1
+                wrap.Visible=false
+                local badge=passive(tile(wrap,0,2,24,18,accent))
+                row={wrap=wrap,name=caption(wrap,def[1],7,0,60,22,11,left),badge=badge,
                     code=caption(badge,"",0,0,24,18,10)}
-                rows[i]=row
+                rows[id]=row
             end
-            row.name.Visible=i<=visible
-            row.badge.Visible=i<=visible
-            if i<=visible then
-                local def=allKeys[first+i]
-                local code=binds[def[2]].code or "Touch"
-                if row.key~=def[2] then
-                    row.key=def[2]
-                    row.name.TextTransparency=1
-                    row.name.Position=px(1,y)
-                    row.badge.BackgroundTransparency=1
-                    animate(row.name,{TextTransparency=0,Position=px(7,y)})
-                    animate(row.badge,{BackgroundTransparency=.82})
-                end
-                put(row.name,def[1])
-                put(row.code,"["..(short[code] or code).."]")
-                local badgeWidth=math.clamp(#row.code.Text*5+5,23,math.min(52,keyWidth-58))
-                row.badge.Size=px(badgeWidth,18)
-                row.badge.Position=px(keyWidth-badgeWidth-6,y+2)
-                row.code.Size=row.badge.Size
-                row.code.TextSize=#row.code.Text>7 and 9 or 10
-                local room=keyWidth-badgeWidth-16
-                row.name.Size=px(room,22)
-                row.name.TextSize=room<62 and 10 or 11
-                row.name.TextColor3=cs.fg
-                row.badge.BackgroundColor3=accent
-                row.code.TextColor3=accent
-            else
-                row.key=nil
+            row.used=true
+            local code=binds[id].code or "Touch"
+            put(row.code,"["..(short[code] or code).."]")
+            local bw=math.clamp(#row.code.Text*5+5,23,math.min(52,keyWidth-58))
+            local room=keyWidth-bw-16
+            row.wrap.Size=px(keyWidth,22)
+            row.badge.Size=px(bw,18)
+            row.badge.Position=px(keyWidth-bw-6,2)
+            row.code.Size=row.badge.Size
+            row.code.TextSize=#row.code.Text>7 and 9 or 10
+            row.name.Size=px(room,22)
+            row.name.TextSize=room<62 and 10 or 11
+            row.badge.BackgroundColor3=accent
+            row.code.TextColor3=accent
+            if not row.wrap.Visible or entering then
+                row.wrap.Position=px(0,y+7)
+                row.name.TextTransparency=1
+                row.code.TextTransparency=1
+                row.badge.BackgroundTransparency=1
+                row.wrap.Visible=true
+                animate(row.wrap,{Position=px(0,y)},.27)
+                animate(row.name,{TextTransparency=0},.27)
+                animate(row.code,{TextTransparency=0},.27)
+                animate(row.badge,{BackgroundTransparency=.82},.27)
+            elseif row.y~=y then
+                animate(row.wrap,{Position=px(0,y)},.2)
             end
+            row.y=y
+        end
+        for _,row in pairs(rows) do
+            if not row.used then row.wrap.Visible=false end
         end
     end
     local function reveal(obj,yes)
@@ -5555,7 +5550,14 @@ function fx.installInterface()
             u,v=u/10000,v/10000
         end
         local x,y=4+dx*math.clamp(u,0,1),4+dy*math.clamp(v,0,1)
-        obj.Position=px(x+sw*obj.AnchorPoint.X,y+sh*obj.AnchorPoint.Y)
+        if obj==keys then
+            -- Anchor to the saved fraction so a height tween stays inside the screen.
+            local anchor=math.clamp(v,0,1)
+            obj.AnchorPoint=Vector2.new(0,anchor)
+            obj.Position=px(x,4+(h-8)*anchor)
+        else
+            obj.Position=px(x+sw*obj.AnchorPoint.X,y+sh*obj.AnchorPoint.Y)
+        end
         item.left,item.top,item.dx,item.dy=x,y,dx,dy
         if fx.hudEditing then
             local hit=item.hit

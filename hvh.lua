@@ -1,4 +1,4 @@
--- Monday HvH 3.2 | client Luau
+-- Monday HvH 3.3 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -59,6 +59,11 @@ local function on(event,fn)
 end
 local function make(kind,parent,props,round)
     local obj=Instance.new(kind)
+    if cfg.pc and parent==cfg.hud and kind=="Frame" then
+        obj.Active=false
+        obj.Interactable=false
+        obj.Selectable=false
+    end
     for k,v in pairs(props) do obj[k]=v end
     if round then
         local corner=Instance.new("UICorner")
@@ -74,6 +79,16 @@ local ink,slate,white=rgb(25,18,11),rgb(49,38,28),rgb(255,244,218)
 local gui=make("ScreenGui",pg,{Name=cfg.step,ResetOnSpawn=false,IgnoreGuiInset=true,
     DisplayOrder=500,ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
 gui.ScreenInsets=Enum.ScreenInsets.None
+cfg.hud=gui
+cfg.controls=gui
+if cfg.pc then
+    local controlName=cfg.step.."_Controls"
+    local leftover=pg:FindFirstChild(controlName)
+    if leftover then leftover:Destroy() end
+    cfg.controls=make("ScreenGui",pg,{Name=controlName,Enabled=false,ResetOnSpawn=false,
+        IgnoreGuiInset=true,DisplayOrder=501,ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
+    cfg.controls.ScreenInsets=Enum.ScreenInsets.None
+end
 local tween=game:GetService("TweenService")
 local mid=Vector2.new(.5,.5)
 local function animate(obj,props)
@@ -128,7 +143,7 @@ local function text(parent,title,x,y,w,h,size,button)
     end
     return obj
 end
-local panel=tile(gui,0,0,258,322,white,.115)
+local panel=tile(cfg.controls,0,0,258,322,white,.115)
 panel.Visible=not cfg.pc
 panel.Active=true
 panel.ZIndex=5
@@ -144,7 +159,7 @@ local close=text(panel,"×",210,9,34,34,22,true)
 close.BackgroundColor3=slate
 close.BackgroundTransparency=0
 close.TextColor3=gold
-local fab=text(gui,"",20,86,46,46,20,true)
+local fab=text(cfg.controls,"",20,86,46,46,20,true)
 fab.Visible=not cfg.pc
 fab.ZIndex=6
 fab.BackgroundColor3=rgb(29,18,10)
@@ -1081,7 +1096,7 @@ do
     open.BackgroundTransparency=0
     open.BackgroundColor3=gold
     open.TextColor3=ink
-    local dock=tile(gui,0,0,316,98,ink,.26)
+    local dock=tile(cfg.controls,0,0,316,98,ink,.26)
     dock.AnchorPoint=Vector2.new(.5,0)
     dock.Position=UDim2.new(.5,0,0,12)
     dock.Active=true
@@ -1173,7 +1188,7 @@ do
     end
     for index,def in ipairs(pages) do
         local k=def[2]
-        local btn=text(gui,def[1],0,0,96,42,13,true)
+        local btn=text(cfg.controls,def[1],0,0,96,42,13,true)
         btn.Visible=false
         btn.BackgroundTransparency=.07
         make("UIStroke",btn,{Name="Edge",ApplyStrokeMode=Enum.ApplyStrokeMode.Border})
@@ -1214,31 +1229,144 @@ do
         dock.AnchorPoint=Vector2.new(.5,y)
         dock.Position=UDim2.new(.5,0,y,y==1 and -12 or 12)
     end)
-    -- Only the visible menu owns a cursor. Modal releases first-person mouse lock
-    -- without overwriting the game's MouseBehavior or binding mouse actions.
+    -- Desktop controls live in their own ScreenGui. In a match only the
+    -- noninteractive artwork remains in the render tree between menu visits.
     local system=game:GetService("GuiService")
-    local priorIcon
-    local function releaseCursor()
-        if priorIcon~=nil then
-            if input.MouseIconEnabled then input.MouseIconEnabled=priorIcon end
-            priorIcon=nil
+    if cfg.pc then
+        local controls=cfg.controls
+        local focused,stopped=true,false
+        local previousIcon,previousMode
+        local wasInPlay=false
+        local function playing()
+            local mode=me:GetAttribute("UIState")
+            if mode and mode~="Match" then return false end
+            if not mode and not (me.Team and me.Team.Name=="Play") then return false end
+            local char,cam=me.Character,workspace.CurrentCamera
+            local hum=char and char:FindFirstChildOfClass("Humanoid")
+            return hum and hum.Health>0 and cam and cam.CameraType~=Enum.CameraType.Scriptable
+                and (cam.CameraSubject==hum or cam.CameraSubject==char
+                    or (cam.CameraSubject and cam.CameraSubject:IsDescendantOf(char)))
+                and me.CameraMode==Enum.CameraMode.LockFirstPerson or false
         end
-    end
-    local function syncPointer()
-        if not cfg.pc then return end
-        close.Modal=panel.Visible
-        done.Modal=dock.Visible
-        if panel.Visible or dock.Visible then
-            if priorIcon==nil then priorIcon=input.MouseIconEnabled end
-            input.MouseIconEnabled=true
-        else
-            releaseCursor()
+        local function releaseMenu()
+            if previousIcon~=nil then
+                if input.MouseIconEnabled then input.MouseIconEnabled=previousIcon end
+                if input.MouseBehavior==Enum.MouseBehavior.Default then input.MouseBehavior=previousMode end
+                previousIcon,previousMode=nil,nil
+            end
         end
+        local function syncPointer()
+            if stopped or not gui.Parent or not controls.Parent then return end
+            local opened=panel.Visible or dock.Visible
+            close.Modal=panel.Visible
+            done.Modal=dock.Visible
+            controls.Enabled=opened
+            local field=input:GetFocusedTextBox()
+            if not opened and field and field:IsDescendantOf(controls) then
+                field:ReleaseFocus(false)
+                field=nil
+            end
+            if not focused or system.MenuIsOpen or (field and not field:IsDescendantOf(controls)) then return end
+            local live=playing()
+            if opened then
+                if previousIcon==nil then
+                    previousIcon,previousMode=input.MouseIconEnabled,input.MouseBehavior
+                end
+                input.MouseBehavior=Enum.MouseBehavior.Default
+                input.MouseIconEnabled=true
+            elseif live then
+                -- The menu can open in the lobby and close after spawning.
+                -- Use the current camera state, not a stale lobby snapshot.
+                previousIcon,previousMode=nil,nil
+                if input.MouseBehavior~=Enum.MouseBehavior.LockCenter then
+                    input.MouseBehavior=Enum.MouseBehavior.LockCenter
+                end
+                if input.MouseIconEnabled then input.MouseIconEnabled=false end
+            elseif me:GetAttribute("UIState")=="Lobby" or (me.Team and me.Team.Name=="Lobby") then
+                local leaving=wasInPlay or previousIcon~=nil
+                previousIcon,previousMode=nil,nil
+                if leaving then
+                    input.MouseBehavior=Enum.MouseBehavior.Default
+                    input.MouseIconEnabled=true
+                end
+            else
+                releaseMenu()
+            end
+            wasInPlay=live
+        end
+        local pending=false
+        local function refreshPointer()
+            syncPointer()
+            if pending or stopped then return end
+            pending=true
+            task.defer(function()
+                pending=false
+                syncPointer()
+            end)
+        end
+        on(panel:GetPropertyChangedSignal("Visible"),refreshPointer)
+        on(dock:GetPropertyChangedSignal("Visible"),refreshPointer)
+        on(me:GetAttributeChangedSignal("UIState"),refreshPointer)
+        on(me:GetPropertyChangedSignal("CameraMode"),refreshPointer)
+        on(me.CharacterAdded,refreshPointer)
+        on(workspace:GetPropertyChangedSignal("CurrentCamera"),refreshPointer)
+        on(input.WindowFocusReleased,function() focused=false end)
+        on(input.WindowFocused,function() focused=true refreshPointer() end)
+        on(input.TextBoxFocusReleased,refreshPointer)
+        on(system.MenuClosed,refreshPointer)
+        local nextCheck=0
+        on(run.Heartbeat,function()
+            local now=os.clock()
+            if now<nextCheck or stopped then return end
+            nextCheck=now+.2
+            local live=playing()
+            if live~=wasInPlay or (live and not controls.Enabled and
+                (input.MouseIconEnabled or input.MouseBehavior~=Enum.MouseBehavior.LockCenter)) then
+                syncPointer()
+            end
+        end)
+        on(gui.Destroying,function()
+            stopped=true
+            controls.Enabled=false
+            releaseMenu()
+            controls:Destroy()
+        end)
+        refreshPointer()
+
+        -- A local readout of the last physical click. Do not consume input,
+        -- call weapon handlers, or synthesize extra presses.
+        more.CanvasSize=px(0,337)
+        local report=tile(more,0,270,234,62,slate,.25)
+        local click=text(report,"LMB  /  No click yet",12,2,214,19,12)
+        local equip=text(report,"",12,21,214,18,11)
+        local response=text(report,"",12,39,214,18,11)
+        click.TextColor3=gold
+        local last,shot
+        local function resetClick()
+            last,shot=nil,nil
+            click.Text="LMB  /  No click yet"
+            equip.Text="Close menu and click in match"
+            response.Text=""
+        end
+        resetClick()
+        fx.noteClick=function(used)
+            if not focused or controls.Enabled or system.MenuIsOpen or input:GetFocusedTextBox() then return end
+            local char=me.Character
+            local tool=char and char:FindFirstChildOfClass("Tool")
+            local hud=pg:FindFirstChild("GunOverlay")
+            last=os.clock()
+            click.Text=(used and "LMB  /  Processed" or "LMB  /  Received")..
+                (input.MouseBehavior==Enum.MouseBehavior.LockCenter and "  /  Locked" or "  /  Free")
+            equip.Text=(tool and "Tool equipped" or "No tool").."    "..(hud and hud.Enabled and "HUD on" or "HUD off")
+            local fired=(shot and last-shot<.06) or (char and char:GetAttribute("IsFiring"))
+            response.Text=fired and "Firing signal received" or "No firing signal"
+        end
+        fx.noteFire=function()
+            shot=os.clock()
+            if last and shot-last<=1 then response.Text="Firing signal received" end
+        end
+        on(me.CharacterAdded,resetClick)
     end
-    on(panel:GetPropertyChangedSignal("Visible"),syncPointer)
-    on(dock:GetPropertyChangedSignal("Visible"),syncPointer)
-    on(gui.Destroying,releaseCursor)
-    syncPointer()
     local function leaveEditor(reopen)
         editing,dock.Visible,fab.Visible=false,false,not cfg.pc
         focus(selected)
@@ -1259,11 +1387,15 @@ do
         if editing then waiting=not waiting refresh() end
     end)
     on(input.InputBegan,function(i,used)
+        if fx.noteClick and i.UserInputType==Enum.UserInputType.MouseButton1 then
+            fx.noteClick(used)
+            return
+        end
         if i.UserInputType~=Enum.UserInputType.Keyboard or system.MenuIsOpen then return end
         local code=i.KeyCode.Name
         local field=input:GetFocusedTextBox()
         if field then
-            if code~="RightShift" or not field:IsDescendantOf(gui) then return end
+            if code~="RightShift" or not field:IsDescendantOf(cfg.controls) then return end
             field:ReleaseFocus(false)
         end
         -- Roblox may already have marked Shift as processed for mouse lock.
@@ -1987,6 +2119,7 @@ local function bindCharacter(char)
         if dead or char~=me.Character then return end
         if opt.fakeLag then shotBreak() end
         if not char:GetAttribute("IsFiring") then pending=nil return end
+        if fx.noteFire then fx.noteFire() end
         if not (opt.aim or opt.box or opt.tracers) then return end
         local cam=workspace.CurrentCamera
         if not active(cam,char) then return end

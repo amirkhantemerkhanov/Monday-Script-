@@ -1,4 +1,4 @@
--- Monday HvH 3.5 | client Luau
+-- Monday HvH 3.6 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -57,6 +57,7 @@ local opt={aim=false,ring=true,radius=70,part="Head",chance=100,bots=true,
     skin=false,skinName="Котокрол",skinAccent="Off",skinTail=true,skinSpin=true,
     customHand=false,skinGun="Solar Saber",skinKnife="Karambit",skinColor="Orange",
     finish="Neon",skinScale=1,skinTilt=0,stockScope=true,
+    interface=true,watermark=true,hotkeys=true,hudSpeed=true,hudScale=100,hudAccent="Orange",
     hands=false,depth=.35,horiz=0,vert=0,roll=0,keepHands=true}
 local connections={}
 local function on(event,fn)
@@ -335,7 +336,7 @@ local function group(content)
         Active=true,Visible=false})
 end
 local home=group(222)
-local visuals=group(267)
+local visuals=group(312)
 local effects=group(267)
 local more=group(267)
 local style=group(308)
@@ -588,7 +589,9 @@ local pages={
         {"Ice crystals","ice"},{"Crystal patches","crystals",4,32,1},{"Frost edges","frost",0,100,1,"%"}}},
     {"Hats","hats",{{"Design","hatShape",{"Santa","Beanie","Elf"}},
         {"Trim","hatColor","palette"},{"Size","hatSize",60,155,5,"%"},
-        {"Height","hatLift",-.6,1,.05},{"Show on","hatWho",{"Self","All","Others"}}}}
+        {"Height","hatLift",-.6,1,.05},{"Show on","hatWho",{"Self","All","Others"}}}},
+    {"Interface","interface",{{"Watermark","watermark"},{"Hotkeys","hotkeys"},
+        {"Speed","hudSpeed"},{"Accent","hudAccent","palette"},{"HUD scale","hudScale",75,125,5,"%"}}}
 }
 pages[20][3][2][3]=pages[20][3][1][3]
 local binds={}
@@ -793,6 +796,7 @@ for i,def in ipairs(pages) do
     local isTrace=def[2]=="tracers"
     local tab,slot
     if def[2]=="atmosphere" then tab,slot=visuals,0
+    elseif def[2]=="interface" then tab,slot=visuals,6
     elseif def[2]=="hats" then tab,slot=style,3
     elseif def[2]=="skin" then tab,slot=style,2
     elseif isLag or isTrace then tab,slot=effects,isLag and 4 or 5
@@ -4911,6 +4915,226 @@ on(gui.Destroying,fx.shutdown)
 run:BindToRenderStep(before,Enum.RenderPriority.Camera.Value-2,undo)
 run:BindToRenderStep(after,Enum.RenderPriority.Last.Value-1,renderCamera)
 run:BindToRenderStep(token.."ESP",Enum.RenderPriority.Last.Value,render)
+-- Interface is a passive overlay. It only reads existing bind and avatar state.
+function fx.installInterface()
+    local function passive(obj)
+        obj.Active=false
+        obj.Selectable=false
+        obj.Interactable=false
+        return obj
+    end
+    local function plate(name,w,h,r,ax,ay)
+        local obj=passive(tile(gui,0,0,w,h,white,r))
+        obj.Name=name
+        obj.AnchorPoint=Vector2.new(ax,ay)
+        obj.Visible=false
+        obj.BackgroundTransparency=.07
+        obj.ZIndex=2
+        gradient(obj,rgb(47,33,23),rgb(18,15,16))
+        make("UIStroke",obj,{Color=muted,Thickness=1,Transparency=.65})
+        return obj,make("UIScale",obj,{Scale=1})
+    end
+    local function caption(parent,s,x,y,w,h,size,align)
+        local t=passive(text(parent,s,x,y,w,h,size))
+        t.TextTruncate=Enum.TextTruncate.AtEnd
+        t.TextXAlignment=align or Enum.TextXAlignment.Center
+        return t
+    end
+    local function put(t,s)
+        if t.Text~=s then t.Text=s end
+    end
+    local left,right=Enum.TextXAlignment.Left,Enum.TextXAlignment.Right
+    local bar,bs=plate("MondayWatermark",510,28,.5,.5,0)
+    local brand=passive(tile(bar,4,4,72,20,orange))
+    local mark=caption(brand,"Monday",0,0,72,20,12)
+    mark.Font=Enum.Font.GothamBold
+    mark.TextColor3=ink
+    local nick=caption(bar,me.Name,82,0,130,28,12)
+    local place=caption(bar,"#"..tostring(game.PlaceId),221,0,143,28,12)
+    local fps=caption(bar,"– FPS",372,0,65,28,12)
+    local ping=caption(bar,"– ms",444,0,60,28,12)
+    local dividers={}
+    for i,x in ipairs({216,368,440}) do
+        local line=passive(tile(bar,x,8,1,12,white))
+        line.BackgroundTransparency=.76
+        dividers[i]=line
+    end
+    local keys,ks=plate("MondayHotkeys",178,32,.09,0,0)
+    local titleKey=caption(keys,"Hotkeys",12,1,92,28,13,left)
+    titleKey.Font=Enum.Font.GothamBold
+    local count=caption(keys,"",104,1,62,28,11,right)
+    local line=passive(tile(keys,12,29,154,1,white))
+    line.BackgroundTransparency=.8
+    local speed,ss=plate("MondaySpeed",136,36,.5,1,1)
+    local value=caption(speed,"0.0",32,0,49,36,16,right)
+    value.Font=Enum.Font.GothamBold
+    caption(speed,"studs/s",86,1,46,36,11,left).TextColor3=white
+    local stripes={}
+    for i=1,3 do
+        local h=5+i*4
+        local stripe=passive(tile(speed,7+i*6,(36-h)*.5,4,h,orange))
+        stripe.Rotation=17
+        stripes[i]=stripe
+    end
+    local rows,activeKeys={},{}
+    local short={LeftControl="LCtrl",RightControl="RCtrl",LeftShift="LShift",
+        LeftAlt="LAlt",RightAlt="RAlt",Backspace="Bksp",CapsLock="Caps",Return="Enter"}
+    local function showBinds(h,scale,accent)
+        local n=0
+        for _,def in ipairs(pages) do
+            local b=binds[def[2]]
+            if b and opt[def[2]] and (b.code or not cfg.pc) then
+                n=n+1
+                activeKeys[n]=def
+            end
+        end
+        keys.Visible=n>0
+        if n==0 then return end
+        local capacity=math.max(1,math.floor((h*(cfg.pc and .66 or .46)/scale-36)/22))
+        local total=math.ceil(n/capacity)
+        local page=math.floor(os.clock()/4)%total
+        local first=page*capacity
+        local visible=math.min(n-first,capacity)
+        local height=36+visible*22
+        keys.Size=px(178,height)
+        keys.Position=px(12,math.floor(math.max(40,(h-height*scale)*.46)))
+        put(count,total==1 and tostring(n) or string.format("%d  ·  %d/%d",n,page+1,total))
+        for i=1,math.max(visible,#rows) do
+            local row=rows[i]
+            if not row then
+                local y=33+(i-1)*22
+                local badge=passive(tile(keys,116,y+2,51,18,accent))
+                badge.BackgroundTransparency=.82
+                row={name=caption(keys,"",12,y,102,22,12,left),badge=badge,
+                    code=caption(badge,"",0,0,51,18,11)}
+                rows[i]=row
+            end
+            row.name.Visible=i<=visible
+            row.badge.Visible=i<=visible
+            if i<=visible then
+                local def=activeKeys[first+i]
+                local code=binds[def[2]].code or "Touch"
+                put(row.name,def[1])
+                put(row.code,short[code] or code)
+                row.code.TextSize=#row.code.Text>6 and 9 or 11
+                row.badge.BackgroundColor3=accent
+                row.code.TextColor3=accent
+            end
+        end
+    end
+    local function measure()
+        local char=me.Character
+        local root=char and char:FindFirstChild("HumanoidRootPart")
+        local hum=char and char:FindFirstChildOfClass("Humanoid")
+        if not (root and root:IsA("BasePart") and hum and hum.Health>0) then return 0 end
+        local v=root.AssemblyLinearVelocity
+        local s=math.sqrt(v.X*v.X+v.Z*v.Z)
+        if s~=s or s==math.huge or s<.05 then return 0 end
+        return s
+    end
+    local queried=false
+    local function placeName()
+        local market=game:GetService("MarketplaceService")
+        return market:GetProductInfoAsync(game.PlaceId,Enum.InfoType.Asset).Name
+    end
+    local function pingSeconds() return me:GetNetworkPing() end
+    local lastW,lastH,lastScale,lastTint,light
+    local function layoutHud(w,h)
+        local scale=opt.hudScale*.01
+        local accent=palette[opt.hudAccent] or orange
+        if w~=lastW or h~=lastH or scale~=lastScale or accent~=lastTint then
+            lastW,lastH,lastScale,lastTint=w,h,scale,accent
+            local compact=w<640*scale
+            local width=compact and 388 or 510
+            bs.Scale=math.min(scale,(w-16)/width)
+            ks.Scale=math.min(scale,w/455,h/325)
+            ss.Scale=math.min(scale,w/370,h/325)
+            bar.Size=px(width,28)
+            bar.Position=UDim2.new(.5,0,0,4)
+            brand.Size=px(compact and 26 or 72,20)
+            mark.Size=brand.Size
+            put(mark,compact and "M" or "Monday")
+            nick.Position=px(compact and 34 or 82,0)
+            nick.Size=px(compact and 90 or 130,28)
+            place.Position=px(compact and 132 or 221,0)
+            place.Size=px(compact and 110 or 143,28)
+            fps.Position=px(width-138,0)
+            ping.Position=px(width-66,0)
+            dividers[1].Position=px(compact and 128 or 216,8)
+            dividers[2].Position=px(width-142,8)
+            dividers[3].Position=px(width-70,8)
+            speed.Position=UDim2.new(1,-14,1,cfg.pc and -14 or -24)
+            brand.BackgroundColor3=accent
+            local bright=.21*accent.R+.72*accent.G+.07*accent.B
+            mark.TextColor3=bright>.48 and ink or white
+            light=accent:Lerp(white,.32)
+            fps.TextColor3=light
+            ping.TextColor3=light
+            titleKey.TextColor3=light
+            count.TextColor3=muted
+            for _,stripe in ipairs(stripes) do stripe.BackgroundColor3=accent end
+        end
+        return light
+    end
+    local ticks,frames,elapsed,delay=0,0,0,1
+    local running=false
+    on(run.RenderStepped,function(dt)
+        if dead then return end
+        local size=gui.AbsoluteSize
+        if not opt.interface or editing or size.X<80 or size.Y<80 then
+            if running then
+                bar.Visible,keys.Visible,speed.Visible=false,false,false
+                ticks,frames,elapsed,delay=0,0,0,1
+                running=false
+            end
+            return
+        end
+        ticks=ticks+dt
+        if opt.watermark then
+            frames=frames+1
+            elapsed=elapsed+dt
+            delay=delay+dt
+        else
+            frames,elapsed,delay=0,0,1
+        end
+        if running and ticks<.1 then return end
+        ticks=ticks%.1
+        running=true
+        local accent=layoutHud(size.X,size.Y)
+        bar.Visible=opt.watermark
+        if opt.watermark then
+            if not queried then
+                queried=true
+                task.spawn(function()
+                    local ok,name=pcall(placeName)
+                    if not dead and ok and type(name)=="string" and name~="" then put(place,name) end
+                end)
+            end
+            if elapsed>=.5 then
+                put(fps,math.floor(frames/elapsed+.5).." FPS")
+                elapsed,frames=0,0
+            end
+            if delay>=1 then
+                delay=0
+                local ok,s=pcall(pingSeconds)
+                local valid=ok and type(s)=="number" and s>=0 and s<math.huge
+                put(ping,valid and (math.floor(s*1000+.5).." ms") or "– ms")
+            end
+        end
+        if opt.hotkeys then showBinds(size.Y,ks.Scale,accent) else keys.Visible=false end
+        speed.Visible=opt.hudSpeed
+        if opt.hudSpeed then
+            local s=measure()
+            local number=s>=999.95 and string.format("%.0f",s) or string.format("%.1f",s)
+            value.TextSize=#number>4 and 13 or 16
+            put(value,number)
+            for i,stripe in ipairs(stripes) do
+                stripe.BackgroundTransparency=s>=math.max(.05,(i-1)*8) and .02 or .72
+            end
+        end
+    end)
+end
+fx.installInterface()
 task.spawn(function()
     -- The game owns UI.State. A second module cache can re-run its startup writes.
     if cfg.noGameImports then return end

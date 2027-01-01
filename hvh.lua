@@ -1,4 +1,4 @@
--- Monday HvH 4.3 | client Luau
+-- Monday HvH 4.4 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -57,7 +57,7 @@ local opt={aim=false,ring=true,radius=70,part="Head",chance=100,bots=true,
     skin=false,skinName="Котокрол",skinAccent="Off",skinTail=true,skinSpin=true,
     customHand=false,skinGun="Solar Saber",skinKnife="Karambit",skinColor="Orange",
     finish="Neon",skinScale=1,skinTilt=0,stockScope=true,
-    guiTheme="Amber",interface=true,watermark=true,hotkeys=true,hudSpeed=true,hudScale=100,hudAccent="Orange",hudFollow=true,
+    guiTheme="Mono",interface=true,watermark=true,hotkeys=true,hudSpeed=true,hudScale=100,hudAccent="Orange",hudFollow=true,
     barScale=100,keysScale=100,speedScale=100,barWidth=236,keysWidth=112,speedWidth=136,
     unifiedTheme=false,chams=false,chamsColor="Orange",chamsMode="Glass",chamsOpacity=75,
     noRender=false,hideScope=true,
@@ -167,10 +167,20 @@ local function text(parent,title,x,y,w,h,size,button)
     end
     return obj
 end
-local panel=tile(cfg.controls,0,0,386,303,rgb(18,20,26),.043)
-local cs={step=cfg.pc and 35 or 41,paint={},names={"Amber","Frost","Jade","Iris","Rose","Carbon"}}
+local panel=tile(cfg.controls,0,0,728,746,rgb(8,8,11),.022)
+local cs={step=cfg.pc and 39 or 43,paint={},names={"Mono","Amber","Frost","Jade","Iris","Rose","Carbon","Ruby","Aqua","Lime","Peach","Orchid","Denim","Honey","Lagoon","Lilac"}}
 cs.cue=function() end
 cs.colors={
+    Mono={rgb(8,8,11),rgb(15,15,19),rgb(33,33,40),rgb(245,245,249)},
+    Ruby={rgb(18,9,14),rgb(32,15,21),rgb(74,26,42),rgb(255,87,112)},
+    Aqua={rgb(6,16,20),rgb(13,29,34),rgb(20,56,62),rgb(83,235,243)},
+    Lime={rgb(13,17,10),rgb(24,31,18),rgb(48,66,31),rgb(185,245,97)},
+    Peach={rgb(23,16,15),rgb(37,25,21),rgb(72,44,35),rgb(255,168,127)},
+    Orchid={rgb(19,11,23),rgb(32,19,37),rgb(65,30,72),rgb(239,127,255)},
+    Denim={rgb(9,13,23),rgb(16,25,42),rgb(30,47,85),rgb(111,153,255)},
+    Honey={rgb(20,16,7),rgb(33,27,14),rgb(66,51,15),rgb(255,220,94)},
+    Lagoon={rgb(7,20,20),rgb(13,34,33),rgb(15,61,59),rgb(81,222,204)},
+    Lilac={rgb(16,14,22),rgb(31,26,39),rgb(60,52,79),rgb(219,199,255)},
     Amber={rgb(21,22,26),rgb(32,34,40),rgb(59,47,34),rgb(255,180,72)},
     Frost={rgb(14,22,33),rgb(25,38,55),rgb(29,61,85),rgb(107,203,255)},
     Jade={rgb(12,24,24),rgb(23,39,39),rgb(21,65,55),rgb(85,232,177)},
@@ -178,7 +188,7 @@ cs.colors={
     Rose={rgb(29,18,25),rgb(46,29,39),rgb(75,36,56),rgb(255,134,173)},
     Carbon={rgb(15,16,18),rgb(31,33,36),rgb(54,58,64),rgb(222,231,241)}
 }
-cs.p=cs.colors.Amber
+cs.p=cs.colors.Mono
 cs.fg,cs.dim,cs.black=rgb(235,238,243),rgb(161,169,182),rgb(15,17,21)
 function cs.watch(f)
     table.insert(cs.paint,f)
@@ -189,7 +199,7 @@ function cs.tint(obj,key,index)
     return obj
 end
 function cs.apply()
-    cs.p=cs.colors[opt.guiTheme] or cs.colors.Amber
+    cs.p=cs.colors[opt.guiTheme] or cs.colors.Mono
     unified=opt.unifiedTheme and cs.p[4] or nil
     for _,f in ipairs(cs.paint) do f(cs.p) end
 end
@@ -202,35 +212,33 @@ panel.Active=true
 panel.ZIndex=5
 panel.AnchorPoint=mid
 panel.Position=UDim2.fromScale(.5,.5)
-cs.tint(panel,"BackgroundColor3",1)
-cs.tint(make("UIStroke",panel,{Transparency=.66,Thickness=1}),"Color",4)
 local scale=make("UIScale",panel,{Scale=1})
 panel.AutoLocalize=false
-cs.pitch=cfg.pc and 34 or 37
-cs.width,cs.height=386,65+7*cs.pitch
+cs.pitch,cs.width,cs.height=53,728,746
 panel.Size=px(cs.width,cs.height)
+local title=text(panel,"",236,4,355,46,16)
+title.Visible=false
+local close=text(panel,"",30,14,154,156,14,true)
+close.Name="MondayMark"
 do
-    local brand=text(panel,"Monday",33,5,87,34,16)
-    brand.Font=Enum.Font.GothamBold
-    brand.TextColor3=cs.fg
-    for i=0,1 do
-        local slash=tile(panel,15+6*i,16,4,13,cs.fg,.24)
-        slash.Rotation=18
-        cs.tint(slash,"BackgroundColor3",4)
-    end
-    local divider=tile(panel,126,12,1,cs.height-24,cs.dim)
-    divider.BackgroundTransparency=.84
+    local sidebar=tile(panel,0,0,212,746,cs.black,.055)
+    sidebar.ZIndex=1
+    close.ZIndex=3
+    local divider=tile(panel,211,8,1,730,cs.dim,0)
+    divider.BackgroundTransparency=.86
+    local upper=tile(panel,214,55,510,1,cs.dim,0)
+    upper.BackgroundTransparency=.86
+    local rim=make("UIStroke",panel,{Thickness=1,Transparency=.82})
+    local leftEdge=tile(panel,47,189,118,1,cs.dim,0)
+    leftEdge.BackgroundTransparency=.9
+    local footer=tile(panel,26,663,160,1,cs.dim,0)
+    footer.BackgroundTransparency=.88
+    cs.watch(function(p)
+        panel.BackgroundColor3=p[1]:Lerp(rgb(4,4,6),.46)
+        sidebar.BackgroundColor3=p[2]:Lerp(rgb(8,8,11),.51)
+        rim.Color=p[4]
+    end)
 end
-local title=text(panel,"Combat",139,5,133,34,15)
-title.Font=Enum.Font.GothamBold
-title.TextColor3=cs.fg
-title.TextTruncate=Enum.TextTruncate.AtEnd
-local close=text(panel,"×",346,5,33,34,21,true)
-close.TextColor3=cs.dim
-cs.themes=text(panel,"Themes",277,8,64,28,11,true)
-cs.themes.BackgroundTransparency=0
-cs.tint(cs.themes,"BackgroundColor3",3)
-cs.tint(cs.themes,"TextColor3",4)
 -- Same four strokes and diamond for the launcher and its compact HUD mark.
 function cs.monogram(parent,cx,cy,k,color)
     local parts={}
@@ -254,6 +262,96 @@ function cs.monogram(parent,cx,cy,k,color)
     stroke(30,19,34,33)
     add(23,17.5,3,3,45,.14)
     return parts
+end
+-- The same vector strokes are used at all three logo sizes.
+do
+    for _,k in ipairs({3.18,2.97,2.76}) do
+        for _,v in ipairs(cs.monogram(close,77,84,k,cs.fg)) do
+            v.BackgroundTransparency=k==2.76 and 0 or k==2.97 and .88 or .95
+            cs.tint(v,"BackgroundColor3",4)
+        end
+    end
+    local face=cs.tint(tile(panel,17,686,41,41,cs.black),"BackgroundColor3",3)
+    make("ImageLabel",face,{Name="Headshot",BackgroundTransparency=1,
+        Size=px(41,41),Image="rbxthumb://type=AvatarHeadShot&id="..me.UserId.."&w=150&h=150"},.5)
+    local nickname=text(panel,me.DisplayName,68,681,137,24,16)
+    nickname.Font=Enum.Font.GothamBold
+    nickname.TextColor3=cs.fg
+    local handle=text(panel,"@"..me.Name,68,705,137,21,14)
+    handle.TextColor3=cs.dim
+    nickname.TextTruncate=Enum.TextTruncate.AtEnd
+    handle.TextTruncate=Enum.TextTruncate.AtEnd
+    nickname.Name,handle.Name="DisplayName","Username"
+end
+
+-- Fixed pool of passive lines behind the lists. Move the light along each
+-- segment independently and choose fresh endpoints only when a line is dark.
+do
+    local field=make("Frame",panel,{Name="Constellation",Position=px(218,60),Size=px(500,679),
+        BackgroundTransparency=1,Active=false,Interactable=false,ZIndex=1})
+    local rng=Random.new()
+    local nodes,edges={},{}
+    local function rand(a,b) return rng:NextNumber(a,b) end
+    local function target(p)
+        p.x0,p.y0=p.x,p.y
+        p.tx,p.ty=rand(10,486),rand(369,666)
+        p.t,p.duration=0,rand(5,10)
+    end
+    for i=1,7 do
+        local p={x=rand(14,480),y=rand(391,663)}
+        target(p)
+        p.dot=cs.tint(tile(field,0,0,3,3,cs.fg),"BackgroundColor3",4)
+        p.dot.AnchorPoint=mid
+        p.dot.BackgroundTransparency=.72
+        nodes[i]=p
+    end
+    local function link(e,i,first)
+        -- Pick one of the next three nodes on the seven-node ring.
+        -- A pair cannot be drawn twice, even while other links fade.
+        local a,b=i,(i-1+rng:NextInteger(1,3))%7+1
+        e.a,e.b=nodes[a],nodes[b]
+        e.phase,e.speed=first and rand(.18,.67) or -rand(0,.22),rand(.13,.25)
+    end
+    for i=1,7 do
+        local bar=cs.tint(tile(field,0,0,1,1,cs.fg,0),"BackgroundColor3",4)
+        bar.AnchorPoint=mid
+        bar.BackgroundTransparency=1
+        local grad=make("UIGradient",bar,{Transparency=NumberSequence.new({
+            NumberSequenceKeypoint.new(0,.57),NumberSequenceKeypoint.new(.34,.52),
+            NumberSequenceKeypoint.new(.5,0),NumberSequenceKeypoint.new(.66,.52),
+            NumberSequenceKeypoint.new(1,.57)})})
+        local e={bar=bar,grad=grad}
+        link(e,i,true)
+        edges[i]=e
+    end
+    local acc=0
+    on(run.RenderStepped,function(dt)
+        if not panel.Visible then return end
+        acc=acc+dt
+        if acc<1/30 then return end
+        dt,acc=math.min(.09,acc),0
+        for _,p in ipairs(nodes) do
+            p.t=math.min(1,p.t+dt/p.duration)
+            local k=p.t*p.t*(3-2*p.t)
+            p.x,p.y=p.x0+(p.tx-p.x0)*k,p.y0+(p.ty-p.y0)*k
+            p.dot.Position=px(p.x,p.y)
+            p.dot.BackgroundTransparency=.78-.36*math.sin(k*math.pi)^4
+            if p.t>=1 then target(p) end
+        end
+        for i,e in ipairs(edges) do
+            e.phase=e.phase+dt*e.speed
+            if e.phase>=1 then link(e,i,false) end
+            local a,b=e.a,e.b
+            local dx,dy=b.x-a.x,b.y-a.y
+            local len=math.sqrt(dx*dx+dy*dy)
+            local t=math.max(0,e.phase)
+            e.bar.Position=px((a.x+b.x)*.5,(a.y+b.y)*.5)
+            e.bar.Size=px(len,1.55)
+            e.bar.Rotation=math.deg(math.atan2(dy,dx))
+            e.bar.BackgroundTransparency=1-.52*math.sin(t*math.pi)*math.clamp((490-len)/160,0,1)
+            e.grad.Offset=Vector2.new(t*1.6-.8,0)
+        end
+    end)
 end
 local fab=text(cfg.controls,"",20,86,46,46,20,true)
 fab.Visible=not cfg.pc
@@ -313,7 +411,7 @@ local saveProfile=function() end
 local buttonX,buttonY
 local function layout()
     local s=gui.AbsoluteSize
-    scale.Scale=math.clamp(math.min((s.X-14)/cs.width,(s.Y-14)/cs.height),.1,1)
+    scale.Scale=math.clamp(math.min((s.X-18)/cs.width,(s.Y-20)/cs.height,math.max(.68,s.Y*.7/cs.height)),.1,.93)
     if s.X<60 or s.Y<75 then return end
     local x=buttonX and buttonX*(s.X-46) or fab.Position.X.Offset
     local y=buttonY and buttonY*(s.Y-46) or fab.Position.Y.Offset
@@ -328,6 +426,7 @@ end
 local function openMenu(yes)
     endSlide()
     if not yes then
+        if cs.dismiss then cs.dismiss() end
         local field=input:GetFocusedTextBox()
         if field and field:IsDescendantOf(panel) then field:ReleaseFocus(false) end
     end
@@ -367,41 +466,42 @@ end)
 local playSound
 local muted=rgb(231,182,116)
 local nav={}
-local function group(content)
-    -- Leave the header and tabs outside the scrolling area. The 234px rows
-    -- retain their original dimensions, with a separate gutter for the thumb.
+local function group(content,narrow)
     local list=make("ScrollingFrame",panel,{BackgroundTransparency=1,BorderSizePixel=0,
-        Position=px(139,46),Size=px(241,cs.height-56),CanvasSize=px(0,content or 0),
-        ScrollingDirection=Enum.ScrollingDirection.Y,ScrollBarThickness=3,
-        ScrollBarImageColor3=orange,ScrollBarImageTransparency=.22,
+        Position=px(narrow and 354 or 232,68),Size=px(narrow and 242 or 489,665),
+        CanvasSize=px(0,content or 0),ZIndex=2,ScrollingDirection=Enum.ScrollingDirection.Y,
+        ScrollBarThickness=3,ScrollBarImageTransparency=.56,
         ElasticBehavior=Enum.ElasticBehavior.Never,ClipsDescendants=true,
         Active=true,Visible=false})
     return cs.tint(list,"ScrollBarImageColor3",4)
 end
--- Menu order is independent of the stable settings / bind identifiers.
+-- Names used for configs and binds stay independent of the visual grouping.
 cs.tabs={
-    {"Combat",{"aim","box","anti","fakeLag"}},
-    {"Movement",{"hop","strafe"}},
-    {"Render",{"esp","chams","cross","noRender","tracers","lines","world","sky","fog","atmosphere"}},
-    {"Other",{"interface","systemSounds","third","dynamic","customFov","hands","sound"}},
-    {"Cosmetics",{"skin","hats","customHand","trails","jumpFX","killFX"}},
-    {"Configs",{}},
-    {"Editors",{}}
+    {"Combat","gameplay",{{"aim",1,"aim","box"},{"angles",2,"anti"},{"network",1,"fakeLag"}}},
+    {"Movement","mobility",{{"speed",1,"strafe"},{"jump",2,"hop"}}},
+    {"Render","visuals",{{"players",1,"esp","chams"},{"screen",2,"cross","noRender"},
+        {"effects",1,"tracers","lines"},{"world",2,"world","sky","fog","atmosphere"}}},
+    {"Other","utilities",{{"interface",1,"interface","systemSounds","sound"},
+        {"camera",2,"third","dynamic","customFov","hands"}}},
+    {"Cosmetics","appearance",{{"models",1,"skin","hats","customHand"},{"effects",2,"trails","jumpFX","killFX"}}},
+    {"Themes","colors",{}},{"Configs","profiles",{}},{"Editors","layout",{}}
 }
-cs.byName,cs.tabNames,cs.slots={},{},{}
+cs.byName,cs.tabNames,cs.slots,cs.decks,cs.rows={},{},{},{},{}
 for _,section in ipairs(cs.tabs) do
-    local name,keys=section[1],section[2]
-    local list=group(#keys*cs.step)
+    local name,deck=section[1],section[3]
+    local list=group(0,name=="Configs" or name=="Editors")
     list.Name=name
     section.page=list
-    cs.byName[name]=list
-    cs.tabNames[list]=name
-    for n,k in ipairs(keys) do cs.slots[k]={list,n-1} end
+    cs.byName[name],cs.tabNames[list]=list,name
+    if #deck>0 then cs.decks[list]=deck end
+    for _,card in ipairs(deck) do
+        card.rows={}
+        for i=3,#card do cs.slots[card[i]]={list,card,i-2} end
+    end
 end
 local home=cs.byName.Combat
 local style=cs.byName.Cosmetics
 local more=cs.byName.Editors
-style.CanvasSize=px(0,6*cs.step+130)
 more.CanvasSize=px(0,138)
 local refreshers,widgets={},{}
 local function toggle(key)
@@ -429,35 +529,104 @@ for k,v in pairs(opt) do fx.defaults[k]=v end
 local menu=home
 local current=home
 home.Visible=true
+cs.activeTab=home
+-- Height drives both the reveal mask and sibling placement. Only the open
+-- tab has a running transition. Sliders lock its one outer scroll container.
+function cs.flow(tab,dt,snap)
+    local deck=cs.decks[tab]
+    if not deck then return end
+    local left,right=0,0
+    local running=false
+    local focusY,focusBottom
+    for _,card in ipairs(deck) do
+        local y=card[2]==1 and left or right
+        local h=47
+        card.box.Position=px(card[2]==1 and 0 or 246,y)
+        for _,r in ipairs(card.rows) do
+            local selected=current==r.page and not card.fold
+            local goal=selected and r.height or 0
+            if r.goal~=goal then
+                r.goal,r.initial,r.age=goal,r.extent,0
+                animate(r.gear,{Rotation=selected and 45 or 0},.2)
+                r.recolor(cs.p)
+            end
+            if snap then r.extent=goal
+            elseif r.extent~=goal then
+                r.age=math.min(1,r.age+dt/.23)
+                local u=1-(1-r.age)^3
+                r.extent=math.floor(r.initial+(goal-r.initial)*u+.5)
+                if r.extent~=goal then running=true end
+            end
+            r.row.Visible=not card.fold
+            r.row.Position=px(0,h)
+            if selected then focusY,focusBottom=y+h,y+h+cs.step+goal end
+            if not card.fold then h=h+cs.step end
+            r.page.Position=px(0,h)
+            r.page.Size=px(234,r.extent)
+            r.page.Visible=r.extent>0 and not card.fold
+            if not card.fold then h=h+r.extent end
+        end
+        h=card.fold and 44 or h+8
+        card.box.Size=px(234,h)
+        if card[2]==1 then left=y+h+16 else right=y+h+16 end
+    end
+    local bottom=math.max(left,right)
+    if tab==style and cs.hand then
+        cs.hand.Position=px(0,left)
+        bottom=math.max(bottom,left+130)
+    end
+    tab.CanvasSize=px(0,bottom)
+    if cs.scrollTo and focusY then
+        local offset=math.clamp(math.min(focusY,math.max(0,focusBottom-651)),0,math.max(0,bottom-665))
+        tab.CanvasPosition=Vector2.new(0,offset)
+    end
+    if not running then cs.scrollTo=false end
+    cs.moving=running and tab or nil
+end
+on(run.RenderStepped,function(dt)
+    if cs.moving and panel.Visible then cs.flow(cs.moving,dt,false) end
+end)
 local function view(page,name)
     endSlide()
-    current.Visible=false
-    current=page
-    local main=page==menu
+    if cs.dismiss then cs.dismiss() end
+    local tab=cs.tabNames[page] and page or cs.owner[page]
+    if not tab then return end
+    local last=cs.activeTab
+    if last and last~=tab then
+        last.Visible=false
+        current=last
+        cs.flow(last,0,true)
+    end
+    menu,current,cs.activeTab=tab,page,tab
+    local item=cs.rows[page]
+    if item and item.card.fold then
+        item.card.fold=false
+        item.card.arrow.Rotation=0
+    end
+    title.Text=item and item.name or cs.tabNames[tab]
     cs.cue("sysTab")
-    title.Text=main and cs.tabNames[page] or name
-    title.Size=px(main and 133 or 202,34)
-    close.Text=main and "×" or "‹"
-    cs.themes.Visible=main
-    if cs.status then cs.status.Visible=main end
     for _,paint in pairs(nav) do paint(cs.p) end
     layout()
-    page.Position=px(148,46)
-    page.Visible=true
-    animate(page,{Position=px(139,46)})
+    tab.Visible=true
+    if tab~=last then
+        local x=(tab==more or tab==cs.byName.Configs) and 354 or 232
+        tab.Position=px(x+7,68)
+        animate(tab,{Position=px(x,68)})
+    end
+    cs.scrollTo=item~=nil
+    cs.flow(tab,0,not panel.Visible)
     saveProfile()
 end
-on(close.Activated,function()
-    if current==menu then openMenu(false) else view(menu,"Monday",322) end
-end)
-local function switch(parent,y,name,key,main)
-    local h=main and cs.step-3 or 40
+on(close.Activated,function() openMenu(false) end)
+cs.owner={}
+local function switch(parent,y,name,key)
+    local h=40
     local row=tile(parent,0,y,234,h,cs.p[2],.16)
     local caption=text(row,name,11,0,143,h,13)
-    local x=main and 157 or 190
+    local x=190
     local track=tile(row,x,(h-16)/2,31,16,cs.black)
     local dot=tile(track,3,3,10,10,cs.fg)
-    local click=text(row,"",0,0,main and 195 or 234,h,12,true)
+    local click=text(row,"",0,0,234,h,12,true)
     local function update()
         local yes=opt[key]
         local p=cs.p
@@ -504,8 +673,8 @@ local function slider(parent,y,r)
     on(touch.InputBegan,function(i)
         local mouse=i.UserInputType==Enum.UserInputType.MouseButton1
         if not sliding and (mouse or i.UserInputType==Enum.UserInputType.Touch) then
-            sliding={input=i,change=change,page=parent,origin=i.Position,locked=mouse}
-            if mouse then parent.ScrollingEnabled=false change(i.Position.X) end
+            sliding={input=i,change=change,page=cs.owner[parent] or parent,origin=i.Position,locked=mouse}
+            if mouse then sliding.page.ScrollingEnabled=false change(i.Position.X) end
         end
     end)
 end
@@ -572,6 +741,8 @@ do
         elseif i==5 then
             bar(7,0,2,16) bar(0,7,16,2) bar(3,7,10,2,45) bar(3,7,10,2,-45)
         elseif i==6 then
+            bar(7,0,2,16,45) bar(2,3,4,4) bar(10,9,4,4)
+        elseif i==7 then
             bar(1,3,6,2) bar(1,5,14,2) bar(1,6,2,7) bar(13,6,2,7) bar(1,12,14,2)
         else
             for n=0,2 do bar(1,2+n*5,14,1.5) bar(n==1 and 10 or 4,1+n*5,3,4) end
@@ -580,39 +751,137 @@ do
     end
     for i,section in ipairs(cs.tabs) do
         local page=section.page
-        local y=46+(i-1)*cs.pitch+(i>=6 and 9 or 0)
-        local b=text(panel,"",8,y,111,cs.pitch-3,12,true)
+        local y=210+(i-1)*cs.pitch
+        local b=text(panel,"",7,y,196,cs.pitch-1,12,true)
+        b.ZIndex=3
         b.Name=section[1].."Tab"
-        local bg=tile(b,0,0,111,cs.pitch-3,cs.p[3],.22)
-        local tick=tile(bg,0,7,3,cs.pitch-17,cs.p[4])
-        local label=text(b,section[1],32,0,78,cs.pitch-3,12)
-        local symbol=tile(b,9,(cs.pitch-19)*.5,16,16,cs.fg)
+        local tick=tile(b,3,10,4,32,cs.p[4])
+        local label=text(b,string.lower(section[1]),45,3,141,24,17)
+        local sub=text(b,section[2],45,26,141,20,13)
+        local symbol=tile(b,15,18,16,16,cs.fg)
         symbol.BackgroundTransparency=1
         local parts=glyph(symbol,i)
+        local mark=text(b,"›",170,0,20,cs.pitch,18)
+        mark.TextColor3=cs.dim
+        mark.TextTransparency=.42
+        local rule=tile(b,42,51,137,1,cs.dim,0)
+        rule.BackgroundTransparency=.94
         nav[page]=function(p)
             local active=menu==page
-            local color=active and p[4] or cs.dim
-            if active and not bg.Visible then
-                bg.BackgroundTransparency=1
-                animate(bg,{BackgroundTransparency=0})
-                tick.Position=px(0,cs.pitch*.5)
-                animate(tick,{Position=px(0,7)})
+            local color=active and p[4] or cs.dim:Lerp(p[1],.21)
+            if active and not tick.Visible then
+                tick.Size=px(4,4)
+                tick.Position=px(3,24)
+                animate(tick,{Size=px(4,32),Position=px(3,10)})
             end
-            bg.Visible=active
-            bg.BackgroundColor3=p[3]
+            tick.Visible=active
             tick.BackgroundColor3=color
-            label.TextColor3=color
+            animate(label,{TextColor3=color})
+            sub.TextColor3=cs.dim:Lerp(p[1],active and .2 or .41)
             label.Font=active and Enum.Font.GothamBold or Enum.Font.GothamMedium
+            mark.Visible=not active and (i==3 or i==5 or i==6)
             for _,part in ipairs(parts) do part.BackgroundColor3=color end
         end
         cs.watch(nav[page])
-        on(b.Activated,function()
-            menu=page
-            view(page,section[1])
-        end)
+        on(b.Activated,function() view(page) end)
     end
-    local sep=tile(panel,14,46+5*cs.pitch+3,99,1,cs.dim)
-    sep.BackgroundTransparency=.83
+end
+-- Draw the controls as strokes so they keep their shape without an icon font.
+function cs.line(parent,x,y,w,h,angle,color)
+    local p=tile(parent,x,y,w,h,color or cs.fg,.35)
+    p.AnchorPoint=mid
+    p.Rotation=angle
+    p.Active=false
+    return p
+end
+function cs.card(tab,card)
+    local box=tile(tab,0,0,234,44,cs.black,.05)
+    card.box=box
+    box.Name=card[1]
+    box.BackgroundTransparency=.08
+    local top=tile(box,0,0,234,44,cs.black,.14)
+    local name=text(top,card[1],14,0,177,44,17)
+    name.Font=Enum.Font.GothamBold
+    name.TextColor3=cs.fg
+    local arrow=tile(top,201,12,20,20,cs.dim)
+    arrow.BackgroundTransparency=1
+    card.arrow=arrow
+    cs.line(arrow,7,10,8,1.8,-38,cs.dim)
+    cs.line(arrow,13,10,8,1.8,38,cs.dim)
+    local rule=cs.tint(tile(top,0,43,234,1,cs.fg,0),"BackgroundColor3",4)
+    make("UIGradient",rule,{Transparency=NumberSequence.new({
+        NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(.18,.47),
+        NumberSequenceKeypoint.new(.82,.47),NumberSequenceKeypoint.new(1,1)})})
+    cs.watch(function(p)
+        box.BackgroundColor3=p[1]:Lerp(p[2],.32)
+        top.BackgroundColor3=p[2]
+    end)
+    local header=text(top,"",0,0,234,44,12,true)
+    on(header.Activated,function()
+        card.fold=not card.fold
+        animate(arrow,{Rotation=card.fold and 180 or 0})
+        if card.fold and cs.rows[current] and cs.rows[current].card==card then view(tab)
+        else cs.cue("sysControl") cs.flow(tab,0,false) end
+    end)
+end
+function cs.module(def)
+    local name,key=def[1],def[2]
+    local tab,card,index=table.unpack(cs.slots[key])
+    if not card.box then cs.card(tab,card) end
+    local row=tile(card.box,0,0,234,cs.step,cs.black)
+    row.BackgroundTransparency=1
+    row.Name=key
+    local page=make("Frame",card.box,{BackgroundTransparency=1,Size=px(234,0),
+        Name="Settings_"..key,Position=px(0,0),ClipsDescendants=true,Visible=false})
+    local r={name=name,key=key,tab=tab,card=card,row=row,page=page,extent=0,goal=0}
+    cs.owner[page],cs.rows[page],card.rows[index]=tab,r,r
+    local check=tile(row,12,(cs.step-23)/2,23,23,cs.fg,.24)
+    local stroke=make("UIStroke",check,{Thickness=1.35})
+    local a=cs.line(check,8,13,7,2.5,43,cs.black)
+    local b=cs.line(check,14,11,12,2.5,-46,cs.black)
+    local label=text(row,string.lower(name),46,0,145,cs.step,16)
+    label.TextTruncate=Enum.TextTruncate.AtEnd
+    local click=text(row,"",0,0,190,cs.step,12,true)
+    local gear=text(row,"",190,0,44,cs.step,12,true)
+    click.Name,gear.Name="Toggle","Settings"
+    local icon=tile(gear,22,cs.step/2,20,20,cs.dim)
+    icon.AnchorPoint=mid
+    icon.BackgroundTransparency=1
+    r.gear=icon
+    local teeth={}
+    for i=0,7 do
+        local t=i*math.pi/4
+        teeth[i+1]=cs.line(icon,10+8*math.cos(t),10+8*math.sin(t),4.5,3.4,i*45,cs.dim)
+    end
+    local hub=tile(icon,4.25,4.25,11.5,11.5,cs.dim)
+    hub.BackgroundTransparency=1
+    local outline=make("UIStroke",hub,{Thickness=3.4,Color=cs.dim})
+    function r.recolor(p)
+        local onNow=opt[key]
+        local accent=current==page and p[4] or cs.dim:Lerp(p[1],.27)
+        local activeColor=onNow and p[4] or cs.dim:Lerp(p[1],.18)
+        animate(check,{BackgroundTransparency=onNow and 0 or 1,BackgroundColor3=p[4]})
+        stroke.Color=onNow and p[4] or cs.dim
+        stroke.Transparency=onNow and .12 or .7
+        a.Visible,b.Visible=onNow,onNow
+        label.Font=onNow and Enum.Font.GothamBold or Enum.Font.GothamMedium
+        animate(label,{TextColor3=activeColor})
+        outline.Color=accent
+        for _,part in ipairs(teeth) do part.BackgroundColor3=accent end
+    end
+    refreshers[key]=function()
+        r.recolor(cs.p)
+        if widgets[key] then widgets[key]() end
+    end
+    cs.watch(r.recolor)
+    local function expand()
+        if current==page then view(tab) else view(page,name) end
+    end
+    on(click.Activated,function() toggle(key) end)
+    on(click.MouseButton2Click,expand)
+    on(gear.MouseButton2Click,expand)
+    on(gear.Activated,expand)
+    return r
 end
 local palette={Orange=orange,Mint=rgb(110,239,201),Red=rgb(255,76,85),Blue=rgb(87,174,255),Gold=gold,
     Pink=rgb(255,107,215),White=Color3.new(1,1,1)}
@@ -748,7 +1017,8 @@ local function installProfile()
     local prefix="MondayHvH_"..tostring(cfg.place).."_"..tostring(me.UserId).."_"
     local rev,slot=0,0
     local available=type(readfile)=="function" and type(writefile)=="function"
-    local status=text(panel,"",229,10,43,24,9)
+    local status=text(panel,"",591,14,68,24,12)
+    status.ZIndex=4
     cs.status=status
     status.TextXAlignment=Enum.TextXAlignment.Right
     local function report(ok)
@@ -897,30 +1167,31 @@ function cs.audioRow(page,y,r)
     refreshers[key]()
 end
 do
-    local page=group(224)
-    local opening=cs.themes
-    on(opening.Activated,function() view(page,"Themes",228) end)
+    local page=cs.byName.Themes
+    cs.page=page
+    page.CanvasSize=px(0,52+math.ceil(#cs.names/2)*72)
+    switch(page,0,"Единая тема","unifiedTheme",false)
+    local chosen=text(page,"",246,0,230,40,16)
+    chosen.TextXAlignment=Enum.TextXAlignment.Right
+    cs.watch(function(p) chosen.Text=opt.guiTheme chosen.TextColor3=p[4] end)
     for i,name in ipairs(cs.names) do
         local p=cs.colors[name]
-        local x,y=(i-1)%2*119,math.floor((i-1)/2)*60
-        local card=tile(page,x,y,115,56,p[2],.15)
-        local line=make("UIStroke",card,{Color=p[4],Thickness=1.3})
-        local label=text(card,name,10,4,74,23,13)
-        label.TextColor3=cs.fg
-        local mark=text(card,"✓",85,4,20,23,14)
-        mark.TextColor3=p[4]
-        for j=1,4 do tile(card,10+(j-1)*24,32,22,14,p[j],.22) end
-        local hit=text(card,"",0,0,115,56,12,true)
+        local x,y=(i-1)%2*246,52+math.floor((i-1)/2)*72
+        local card=tile(page,x,y,234,62,p[2],.12)
+        local line=make("UIStroke",card,{Color=p[4],Thickness=1.35})
+        local label=text(card,name,13,1,165,32,16)
+        label.Font=Enum.Font.GothamBold
+        local mark=tile(card,205,12,10,10,p[4])
+        for j=1,4 do tile(card,13+(j-1)*53,37,49,13,p[j],.26) end
+        local hit=text(card,"",0,0,234,62,12,true)
         cs.watch(function()
             local selected=opt.guiTheme==name
-            line.Transparency=selected and 0 or .82
+            line.Transparency=selected and .06 or .86
             mark.Visible=selected
             label.TextColor3=selected and p[4] or cs.fg
         end)
         on(hit.Activated,function() opt.guiTheme=name cs.apply() cs.cue("sysControl") saveProfile() end)
     end
-    switch(page,181,"Единая тема","unifiedTheme",false)
-    cs.page=page
 end
 local function cycle(parent,y,key,names)
     local row=cs.surface(parent,y,40)
@@ -950,6 +1221,7 @@ fx.pickers={}
 local function handPicker(parent,y,compact)
     local height=compact and 126 or 146
     local card=cs.tint(tile(parent,0,y,234,height,ink,.06),"BackgroundColor3",2)
+    if compact then cs.hand=card end
     local slot="skinGun"
     local viewport=make("ViewportFrame",card,{Size=px(226,height-62),Position=px(4,31),
         BackgroundTransparency=1,Ambient=rgb(163,158,157),LightColor=rgb(255,241,217),
@@ -996,16 +1268,13 @@ local function handPicker(parent,y,compact)
     cs.watch(picker.refresh)
     return y+height+5
 end
-handPicker(style,6*cs.step,true)
+handPicker(style,0,true)
 local preview,info,sample
 local fxStatus
 for i,def in ipairs(pages) do
     local isTrace=def[2]=="tracers"
-    local tab,slot=table.unpack(cs.slots[def[2]])
-    local row=switch(tab,slot*cs.step,def[1],def[2],true)
-    local gear=text(row,"⚙",196,0,38,cs.step-3,17,true)
-    gear.TextColor3=cs.dim
-    local page=group()
+    local item=cs.module(def)
+    local tab,page=item.tab,item.page
     local y=0
     if def[2]=="skin" then
         local card=cs.surface(page,0,132)
@@ -1069,9 +1338,83 @@ for i,def in ipairs(pages) do
         on(test.Activated,function() fx.preview(def[2]) end)
         y=y+44
     end
-    page.CanvasSize=px(0,y+2)
-    views[def[1]]={frame=page,height=y+59,tab=tab}
-    on(gear.Activated,function() view(page,def[1],y+59) end)
+    item.height=y+2
+    views[def[1]]={frame=page,height=y+2,tab=tab}
+end
+for tab in pairs(cs.decks) do cs.flow(tab,0,true) end
+-- Search the existing module list. Choosing a result opens the very same
+-- accordion and scrolls to it, without toggling the underlying module.
+do
+    local query=make("TextBox",panel,{Name="Search",Position=px(235,7),Size=px(353,42),
+        BackgroundTransparency=1,Text="",PlaceholderText="",ClearTextOnFocus=false,
+        Font=Enum.Font.GothamMedium,TextSize=17,TextColor3=cs.fg,PlaceholderColor3=cs.dim,
+        TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd,ZIndex=3})
+    local icon=text(panel,"",663,1,57,52,12,true)
+    icon.ZIndex=3
+    local lens=tile(icon,14,12,20,20,cs.dim)
+    lens.BackgroundTransparency=1
+    make("UIStroke",lens,{Thickness=3,Color=cs.dim,Transparency=.24})
+    local handle=cs.line(icon,35,33,12,3,45,cs.dim)
+    local clearA=cs.line(icon,25,25,24,2.5,45,cs.dim)
+    local clearB=cs.line(icon,25,25,24,2.5,-45,cs.dim)
+    clearA.Visible,clearB.Visible=false,false
+    local results=group(0)
+    results.Name="Matches"
+    results.ZIndex=6
+    results.BackgroundTransparency=0
+    cs.tint(results,"BackgroundColor3",1)
+    local empty=text(results,"No results",10,0,460,50,16)
+    empty.TextColor3=cs.dim
+    local rows={}
+    function cs.dismiss()
+        query.Text=""
+        query.PlaceholderText=""
+        results.Visible=false
+        if query:IsFocused() then query:ReleaseFocus(false) end
+    end
+    for _,def in ipairs(pages) do
+        local v=views[def[1]]
+        local b=text(results,"",0,0,478,45,15,true)
+        local name=text(b,def[1],13,0,249,45,16)
+        local tab=text(b,cs.tabNames[v.tab],267,0,190,45,15)
+        tab.TextXAlignment=Enum.TextXAlignment.Right
+        name.TextColor3=cs.fg
+        cs.tint(tab,"TextColor3",4)
+        local rule=tile(b,13,44,446,1,cs.dim,0)
+        rule.BackgroundTransparency=.86
+        rows[#rows+1]={b,string.lower(def[1].." "..def[2].." "..tab.Text),v,def[1]}
+        on(b.Activated,function() view(v.frame,def[1]) end)
+    end
+    local first
+    local function filter()
+        local word=string.lower(query.Text):match("^%s*(.-)%s*$")
+        local y=0
+        first=nil
+        for _,v in ipairs(rows) do
+            local yes=word~="" and string.find(v[2],word,1,true)~=nil
+            v[1].Visible=yes
+            if yes then
+                first=first or v
+                v[1].Position=px(0,y)
+                y=y+45
+            end
+        end
+        results.CanvasSize=px(0,y)
+        results.CanvasPosition=Vector2.new(0,0)
+        results.Visible=word~=""
+        empty.Visible=y==0
+        lens.Visible,handle.Visible=not results.Visible,not results.Visible
+        clearA.Visible,clearB.Visible=results.Visible,results.Visible
+    end
+    on(query:GetPropertyChangedSignal("Text"),filter)
+    on(query.Focused,function() query.PlaceholderText="Search…" end)
+    on(query.FocusLost,function(enter)
+        query.PlaceholderText=""
+        if enter and first then view(first[3].frame,first[4]) end
+    end)
+    on(icon.Activated,function()
+        if results.Visible then cs.dismiss() else query:CaptureFocus() end
+    end)
 end
 -- MON3 is data only. Names, local paths, UI location and IDs stay on the device.
 do
@@ -1104,6 +1447,7 @@ do
         for k,base in pairs(fx.defaults) do
             if opt[k]~=base then options[k]=opt[k] end
         end
+        options.guiTheme=opt.guiTheme
         return "MON3:"..json:JSONEncode({o=options,b=binds})
     end
     local function decode(code)
@@ -1113,6 +1457,7 @@ do
         for k in pairs(data) do assert(k=="o" or k=="b") end
         local options,buttons,used,count={},{},{},0
         for k,v in pairs(fx.defaults) do options[k]=v end
+        if data.o.guiTheme==nil then options.guiTheme="Amber" end
         -- Older MON3 exports may contain the retired orientation display preference.
         if type(data.o.poseMeter)=="boolean" then data.o.poseMeter=nil end
         for k,v in pairs(data.o) do options[k]=checked(k,v) end

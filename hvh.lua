@@ -1,4 +1,4 @@
--- Monday HvH 3.3 | client Luau
+-- Monday HvH 3.4 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -77,7 +77,7 @@ local rgb,px=Color3.fromRGB,UDim2.fromOffset
 local gold,orange=rgb(255,211,58),rgb(255,126,24)
 local ink,slate,white=rgb(25,18,11),rgb(49,38,28),rgb(255,244,218)
 local gui=make("ScreenGui",pg,{Name=cfg.step,ResetOnSpawn=false,IgnoreGuiInset=true,
-    DisplayOrder=500,ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
+    DisplayOrder=cfg.pc and -1 or 500,ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
 gui.ScreenInsets=Enum.ScreenInsets.None
 cfg.hud=gui
 cfg.controls=gui
@@ -85,7 +85,7 @@ if cfg.pc then
     local controlName=cfg.step.."_Controls"
     local leftover=pg:FindFirstChild(controlName)
     if leftover then leftover:Destroy() end
-    cfg.controls=make("ScreenGui",pg,{Name=controlName,Enabled=false,ResetOnSpawn=false,
+    cfg.controls=make("ScreenGui",nil,{Name=controlName,Enabled=false,ResetOnSpawn=false,
         IgnoreGuiInset=true,DisplayOrder=501,ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
     cfg.controls.ScreenInsets=Enum.ScreenInsets.None
 end
@@ -694,7 +694,7 @@ local function installProfile()
     on(input.WindowFocusReleased,flush)
     on(players.PlayerRemoving,function(pl) if pl==me then flush() end end)
     on(me.OnTeleport,flush)
-    on(gui.Destroying,function() flush() ready=false end)
+    cfg.finishStorage=function() flush() ready=false end
     return function(views)
         local page=best and views[best.page]
         if page and page.tab==menu then view(page.frame,best.page,page.height)
@@ -1235,103 +1235,56 @@ do
     if cfg.pc then
         local controls=cfg.controls
         local focused,stopped=true,false
-        local previousIcon,previousMode
-        local wasInPlay=false
-        local function playing()
-            local mode=me:GetAttribute("UIState")
-            if mode and mode~="Match" then return false end
-            if not mode and not (me.Team and me.Team.Name=="Play") then return false end
-            local char,cam=me.Character,workspace.CurrentCamera
-            local hum=char and char:FindFirstChildOfClass("Humanoid")
-            return hum and hum.Health>0 and cam and cam.CameraType~=Enum.CameraType.Scriptable
-                and (cam.CameraSubject==hum or cam.CameraSubject==char
-                    or (cam.CameraSubject and cam.CameraSubject:IsDescendantOf(char)))
-                and me.CameraMode==Enum.CameraMode.LockFirstPerson or false
-        end
-        local function releaseMenu()
+        local previousIcon,previousState
+        -- Do not set MouseBehavior, even for one frame. Roblox owns mouse lock.
+        -- Only a visible menu button is modal. The controls are detached otherwise.
+        local function releaseControls()
+            close.Modal=false
+            done.Modal=false
+            local field=input:GetFocusedTextBox()
+            if field and field:IsDescendantOf(controls) then field:ReleaseFocus(false) end
+            local selection=system.SelectedObject
+            if selection and selection:IsDescendantOf(controls) then system.SelectedObject=nil end
+            controls.Enabled=false
+            controls.Parent=nil
             if previousIcon~=nil then
-                if input.MouseIconEnabled then input.MouseIconEnabled=previousIcon end
-                if input.MouseBehavior==Enum.MouseBehavior.Default then input.MouseBehavior=previousMode end
-                previousIcon,previousMode=nil,nil
+                local state=me:GetAttribute("UIState")
+                if state==previousState and input.MouseIconEnabled then
+                    input.MouseIconEnabled=previousIcon
+                elseif state=="Match" and previousState~="Match" and not system.MenuIsOpen
+                    and not input:GetFocusedTextBox() and me.CameraMode==Enum.CameraMode.LockFirstPerson then
+                    input.MouseIconEnabled=false
+                end
+                previousIcon,previousState=nil,nil
             end
         end
         local function syncPointer()
-            if stopped or not gui.Parent or not controls.Parent then return end
-            local opened=panel.Visible or dock.Visible
+            if stopped then return end
+            if not panel.Visible and not dock.Visible then
+                if controls.Parent or controls.Enabled then releaseControls() end
+                return
+            end
+            if previousIcon==nil then
+                previousState=me:GetAttribute("UIState")
+                previousIcon=input.MouseIconEnabled
+            end
+            if controls.Parent~=pg then controls.Parent=pg end
+            controls.Enabled=true
             close.Modal=panel.Visible
             done.Modal=dock.Visible
-            controls.Enabled=opened
-            local field=input:GetFocusedTextBox()
-            if not opened and field and field:IsDescendantOf(controls) then
-                field:ReleaseFocus(false)
-                field=nil
-            end
-            if not focused or system.MenuIsOpen or (field and not field:IsDescendantOf(controls)) then return end
-            local live=playing()
-            if opened then
-                if previousIcon==nil then
-                    previousIcon,previousMode=input.MouseIconEnabled,input.MouseBehavior
-                end
-                input.MouseBehavior=Enum.MouseBehavior.Default
-                input.MouseIconEnabled=true
-            elseif live then
-                -- The menu can open in the lobby and close after spawning.
-                -- Use the current camera state, not a stale lobby snapshot.
-                previousIcon,previousMode=nil,nil
-                if input.MouseBehavior~=Enum.MouseBehavior.LockCenter then
-                    input.MouseBehavior=Enum.MouseBehavior.LockCenter
-                end
-                if input.MouseIconEnabled then input.MouseIconEnabled=false end
-            elseif me:GetAttribute("UIState")=="Lobby" or (me.Team and me.Team.Name=="Lobby") then
-                local leaving=wasInPlay or previousIcon~=nil
-                previousIcon,previousMode=nil,nil
-                if leaving then
-                    input.MouseBehavior=Enum.MouseBehavior.Default
-                    input.MouseIconEnabled=true
-                end
-            else
-                releaseMenu()
-            end
-            wasInPlay=live
+            input.MouseIconEnabled=true
         end
-        local pending=false
-        local function refreshPointer()
-            syncPointer()
-            if pending or stopped then return end
-            pending=true
-            task.defer(function()
-                pending=false
-                syncPointer()
-            end)
-        end
-        on(panel:GetPropertyChangedSignal("Visible"),refreshPointer)
-        on(dock:GetPropertyChangedSignal("Visible"),refreshPointer)
-        on(me:GetAttributeChangedSignal("UIState"),refreshPointer)
-        on(me:GetPropertyChangedSignal("CameraMode"),refreshPointer)
-        on(me.CharacterAdded,refreshPointer)
-        on(workspace:GetPropertyChangedSignal("CurrentCamera"),refreshPointer)
+        on(panel:GetPropertyChangedSignal("Visible"),syncPointer)
+        on(dock:GetPropertyChangedSignal("Visible"),syncPointer)
         on(input.WindowFocusReleased,function() focused=false end)
-        on(input.WindowFocused,function() focused=true refreshPointer() end)
-        on(input.TextBoxFocusReleased,refreshPointer)
-        on(system.MenuClosed,refreshPointer)
-        local nextCheck=0
-        on(run.Heartbeat,function()
-            local now=os.clock()
-            if now<nextCheck or stopped then return end
-            nextCheck=now+.2
-            local live=playing()
-            if live~=wasInPlay or (live and not controls.Enabled and
-                (input.MouseIconEnabled or input.MouseBehavior~=Enum.MouseBehavior.LockCenter)) then
-                syncPointer()
-            end
-        end)
-        on(gui.Destroying,function()
+        on(input.WindowFocused,function() focused=true end)
+        fx.detachControls=function()
+            if stopped then return end
             stopped=true
-            controls.Enabled=false
-            releaseMenu()
+            releaseControls()
             controls:Destroy()
-        end)
-        refreshPointer()
+        end
+        syncPointer()
 
         -- A local readout of the last physical click. Do not consume input,
         -- call weapon handlers, or synthesize extra presses.
@@ -1391,8 +1344,14 @@ do
             fx.noteClick(used)
             return
         end
-        if i.UserInputType~=Enum.UserInputType.Keyboard or system.MenuIsOpen then return end
+        if i.UserInputType~=Enum.UserInputType.Keyboard then return end
         local code=i.KeyCode.Name
+        if cfg.pc and code=="End" and (input:IsKeyDown(Enum.KeyCode.LeftControl)
+            or input:IsKeyDown(Enum.KeyCode.RightControl)) then
+            if fx.shutdown then fx.shutdown() gui:Destroy() end
+            return
+        end
+        if system.MenuIsOpen then return end
         local field=input:GetFocusedTextBox()
         if field then
             if code~="RightShift" or not field:IsDescendantOf(cfg.controls) then return end
@@ -4064,6 +4023,8 @@ local function installOptics()
         end
     end
     task.spawn(function()
+        -- Desktop already has the live scope UI. Avoid reinitialising game input modules.
+        if cfg.pc then return end
         local ok,bus=pcall(module,cfg.signals)
         if not dead and ok and type(bus)=="table" and type(bus.Connect)=="function" then
             local link=bus.Connect("AimStateChanged",function(v) aiming=v==true end)
@@ -4888,26 +4849,37 @@ end
 
 installOptics()
 local before,after=token.."Undo",token.."View"
-on(gui.Destroying,function()
+-- Also called directly by Ctrl+End, before destruction can defer callbacks.
+function fx.shutdown()
+    if dead then return end
     dead=true
-    fx.resetView()
-    fx.clearWinter()
-    fx.cleanup()
-    fx.stopOldBox()
-    resetLag()
-    stopStrafe()
-    clearESP()
-    resetWorld()
-    resetLight()
-    clearHeads()
-    if hud and customFeedback and hud.HitFeedback==customFeedback then hud.HitFeedback=oldFeedback end
+    local function finish(f)
+        if f then
+            local ok,err=pcall(f)
+            if not ok then warn("Monday cleanup",err) end
+        end
+    end
+    finish(fx.detachControls)
+    for _,c in ipairs(connections) do c:Disconnect() end
+    if fireConn then fireConn:Disconnect() end
     run:UnbindFromRenderStep(before)
     run:UnbindFromRenderStep(after)
     run:UnbindFromRenderStep(token.."ESP")
-    undo()
-    if fireConn then fireConn:Disconnect() end
-    for _,c in ipairs(connections) do c:Disconnect() end
-end)
+    finish(fx.resetView)
+    finish(fx.cleanup)
+    finish(fx.clearWinter)
+    finish(fx.stopOldBox)
+    finish(resetLag)
+    finish(stopStrafe)
+    finish(clearESP)
+    finish(resetWorld)
+    finish(resetLight)
+    finish(clearHeads)
+    finish(undo)
+    finish(cfg.finishStorage)
+    if hud and customFeedback and hud.HitFeedback==customFeedback then hud.HitFeedback=oldFeedback end
+end
+on(gui.Destroying,fx.shutdown)
 run:BindToRenderStep(before,Enum.RenderPriority.Camera.Value-2,undo)
 run:BindToRenderStep(after,Enum.RenderPriority.Last.Value-1,renderCamera)
 run:BindToRenderStep(token.."ESP",Enum.RenderPriority.Last.Value,render)

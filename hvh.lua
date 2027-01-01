@@ -1,4 +1,4 @@
--- Monday HvH 3.1 | client Luau
+-- Monday HvH 3.2 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -10,6 +10,11 @@ local me=players.LocalPlayer
 local pg=me:WaitForChild("PlayerGui")
 local run=game:GetService("RunService")
 local input=game:GetService("UserInputService")
+cfg.pc=input.KeyboardEnabled and input.MouseEnabled and not input.TouchEnabled
+if input.TouchEnabled and input.KeyboardEnabled and input.MouseEnabled then
+    local ok,desktop=pcall(function() return input.PreferredInput==Enum.PreferredInput.KeyboardAndMouse end)
+    cfg.pc=ok and desktop
+end
 local old=pg:FindFirstChild(cfg.step)
 if old then old:Destroy() end
 local function module(path)
@@ -124,6 +129,7 @@ local function text(parent,title,x,y,w,h,size,button)
     return obj
 end
 local panel=tile(gui,0,0,258,322,white,.115)
+panel.Visible=not cfg.pc
 panel.Active=true
 panel.ZIndex=5
 panel.AnchorPoint=mid
@@ -139,6 +145,7 @@ close.BackgroundColor3=slate
 close.BackgroundTransparency=0
 close.TextColor3=gold
 local fab=text(gui,"",20,86,46,46,20,true)
+fab.Visible=not cfg.pc
 fab.ZIndex=6
 fab.BackgroundColor3=rgb(29,18,10)
 fab.BackgroundTransparency=0
@@ -258,6 +265,10 @@ local function endSlide()
 end
 local function openMenu(yes)
     endSlide()
+    if not yes then
+        local field=input:GetFocusedTextBox()
+        if field and field:IsDescendantOf(panel) then field:ReleaseFocus(false) end
+    end
     panel.Visible=yes
     saveProfile()
     if yes then
@@ -289,9 +300,6 @@ on(input.InputEnded,function(i)
         drag=nil
         if not moved then openMenu(not panel.Visible) else saveProfile() end
     end
-end)
-on(input.InputBegan,function(i,used)
-    if not editing and not used and i.KeyCode==Enum.KeyCode.RightShift then openMenu(not panel.Visible) end
 end)
 local playSound
 local muted=rgb(231,182,116)
@@ -630,7 +638,7 @@ local function installProfile()
         end
         if opt.dynamic or opt.skin then opt.third=true end
         if data.tab=="Style" then menu=style elseif data.tab=="More" then menu=more elseif data.tab=="Visuals" then menu=visuals elseif data.tab=="FX" then menu=effects end
-        if type(data.open)=="boolean" then panel.Visible=data.open end
+        if not cfg.pc and type(data.open)=="boolean" then panel.Visible=data.open end
     end
     local best
     if available then
@@ -1106,7 +1114,7 @@ do
     local function key() return pages[selected][2] end
     local function layoutBind(k)
         local b,btn=binds[k],buttons[k]
-        btn.Visible=b~=nil
+        btn.Visible=b~=nil and (not cfg.pc or editing==true)
         if not b then return end
         local s=gui.AbsoluteSize
         local w,h=b.size,math.floor(b.size*.44+.5)
@@ -1126,11 +1134,13 @@ do
         name.Text=pages[selected][1]
         add.Text=b and "Delete" or "Add"
         add.TextColor3=b and rgb(255,149,96) or gold
-        keyBtn.Visible=b~=nil
+        keyBtn.Visible=true
+        keyBtn.Text=waiting and "Press…" or (b and b.code) or "Key"
+        keyBtn.TextSize=#keyBtn.Text>8 and 10 or 13
+        keyBtn.BackgroundColor3=waiting and gold or slate
+        keyBtn.TextColor3=waiting and ink or white
         resize.Visible=b~=nil
         if b then
-            keyBtn.Text=waiting and "Press…" or b.code or "Key"
-            keyBtn.TextSize=#keyBtn.Text>8 and 10 or 13
             local v=(b.size-64)/112
             knob.Position=UDim2.fromScale(v,.5)
             fill.Size=UDim2.fromScale(v,1)
@@ -1164,6 +1174,7 @@ do
     for index,def in ipairs(pages) do
         local k=def[2]
         local btn=text(gui,def[1],0,0,96,42,13,true)
+        btn.Visible=false
         btn.BackgroundTransparency=.07
         make("UIStroke",btn,{Name="Edge",ApplyStrokeMode=Enum.ApplyStrokeMode.Border})
         buttons[k]=btn
@@ -1203,45 +1214,86 @@ do
         dock.AnchorPoint=Vector2.new(.5,y)
         dock.Position=UDim2.new(.5,0,y,y==1 and -12 or 12)
     end)
+    -- Only the visible menu owns a cursor. Modal releases first-person mouse lock
+    -- without overwriting the game's MouseBehavior or binding mouse actions.
+    local system=game:GetService("GuiService")
+    local priorIcon
+    local function releaseCursor()
+        if priorIcon~=nil then
+            if input.MouseIconEnabled then input.MouseIconEnabled=priorIcon end
+            priorIcon=nil
+        end
+    end
+    local function syncPointer()
+        if not cfg.pc then return end
+        close.Modal=panel.Visible
+        done.Modal=dock.Visible
+        if panel.Visible or dock.Visible then
+            if priorIcon==nil then priorIcon=input.MouseIconEnabled end
+            input.MouseIconEnabled=true
+        else
+            releaseCursor()
+        end
+    end
+    on(panel:GetPropertyChangedSignal("Visible"),syncPointer)
+    on(dock:GetPropertyChangedSignal("Visible"),syncPointer)
+    on(gui.Destroying,releaseCursor)
+    syncPointer()
+    local function leaveEditor(reopen)
+        editing,dock.Visible,fab.Visible=false,false,not cfg.pc
+        focus(selected)
+        openMenu(reopen)
+    end
+    local function newBind()
+        local n=0
+        for _ in pairs(binds) do n=n+1 end
+        return {x=.14+(n%4)*.24,y=.36+(math.floor(n/4)%5)*.13,size=100}
+    end
     on(add.Activated,function()
         local k=key()
-        if binds[k] then binds[k]=nil
-        else
-            local n=0
-            for _ in pairs(binds) do n=n+1 end
-            binds[k]={x=.14+(n%4)*.24,y=.36+(math.floor(n/4)%5)*.13,size=100}
-        end
+        if binds[k] then binds[k]=nil else binds[k]=newBind() end
         focus(selected)
         saveProfile()
     end)
     on(keyBtn.Activated,function()
-        if binds[key()] then waiting=not waiting refresh() end
+        if editing then waiting=not waiting refresh() end
     end)
     on(input.InputBegan,function(i,used)
-        if i.UserInputType~=Enum.UserInputType.Keyboard or input:GetFocusedTextBox() then return end
+        if i.UserInputType~=Enum.UserInputType.Keyboard or system.MenuIsOpen then return end
         local code=i.KeyCode.Name
-        if code=="Unknown" or code=="RightShift" then return end
+        local field=input:GetFocusedTextBox()
+        if field then
+            if code~="RightShift" or not field:IsDescendantOf(gui) then return end
+            field:ReleaseFocus(false)
+        end
+        -- Roblox may already have marked Shift as processed for mouse lock.
+        if code=="RightShift" then
+            if editing then leaveEditor(false) else openMenu(not panel.Visible) end
+            return
+        end
+        if code=="Unknown" then return end
         if editing and waiting then
-            if code~="Escape" then
+            waiting=false
+            local k=key()
+            if code=="Backspace" then
+                if binds[k] then binds[k].code=nil saveProfile() end
+            elseif code~="Escape" then
                 for _,b in pairs(binds) do if b.code==code then b.code=nil end end
-                binds[key()].code=code~="Backspace" and code or nil
+                binds[k]=binds[k] or newBind()
+                binds[k].code=code
                 saveProfile()
             end
-            waiting=false
             refresh()
         elseif not editing and not used then
             for k,b in pairs(binds) do if b.code==code then toggle(k) break end end
         end
     end)
     on(open.Activated,function()
+        endSlide()
         editing,dock.Visible,panel.Visible,fab.Visible=true,true,false,false
         focus(selected)
     end)
-    on(done.Activated,function()
-        editing,dock.Visible,fab.Visible=false,false,true
-        focus(selected)
-        openMenu(true)
-    end)
+    on(done.Activated,function() leaveEditor(true) end)
     fx.bindRefresh=refresh
     refresh()
 end
@@ -1314,6 +1366,10 @@ local function active(cam,char)
     if not cam or not char or cam.CameraType==Enum.CameraType.Scriptable then return false end
     local hum=char:FindFirstChildOfClass("Humanoid")
     if not hum or hum.Health<=0 or (cam.CameraSubject~=hum and cam.CameraSubject~=char and not (cam.CameraSubject and cam.CameraSubject:IsDescendantOf(char))) then return false end
+    if cfg.pc then
+        local mode=me:GetAttribute("UIState")
+        if mode~=nil then return mode=="Match" end
+    end
     if state then return state.Is("Match") end
     return me.CameraMode==Enum.CameraMode.LockFirstPerson
 end
@@ -1875,6 +1931,8 @@ end
 local lastHit=-math.huge
 task.spawn(function()
     for _,name in ipairs({"Marker","Bell","Ping","Spark"}) do soundFor(name) end
+    -- On desktop use the HitSound listener below. GunHud imports UI.State.
+    if cfg.pc then info.Text="Enable in-game Hit Sound" return end
     for attempt=1,6 do
         if dead then return end
         local ok,h=pcall(module,"Shared.Weapons.Client.GunHud")
@@ -4552,9 +4610,8 @@ local function installOptics()
                 local ok,_,g=pcall(evaluate,char,torso,grip,nativePitch(savedCam))
                 if ok then weapon=g end
             end
-            if not drawGun(torso.CFrame,char,weapon) then
-                show(char:FindFirstChildOfClass("Tool"),1)
-            end
+            -- The native tool stays visible unless drawGun installed its replacement.
+            drawGun(torso.CFrame,char,weapon)
         end
         showPose(savedCam,enabled and char,torso)
     end
@@ -4722,6 +4779,8 @@ run:BindToRenderStep(before,Enum.RenderPriority.Camera.Value-2,undo)
 run:BindToRenderStep(after,Enum.RenderPriority.Last.Value-1,renderCamera)
 run:BindToRenderStep(token.."ESP",Enum.RenderPriority.Last.Value,render)
 task.spawn(function()
+    -- The game owns UI.State. A second module cache can re-run its startup writes.
+    if cfg.pc then return end
     local ok,s=pcall(module,cfg.state)
     if dead then return end
     if ok and type(s)=="table" and type(s.Is)=="function" then state=s end

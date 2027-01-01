@@ -1,4 +1,4 @@
--- Monday HvH 3.0 | client Luau
+-- Monday HvH 3.1 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -1578,38 +1578,52 @@ local function newCard(char)
     return {char=char,box=box,outline=outline,name=name,hp=hp,bar=bar,distance=distance,
         checkAt=0,partsAt=0,parts={}}
 end
-local corners={}
-for x=-1,1,2 do for y=-1,1,2 do for z=-1,1,2 do
-    table.insert(corners,Vector3.new(x*.5,y*.5,z*.5))
-end end end
-local function bodyBounds(cam,item,now)
-    if now>=item.partsAt then
-        item.partsAt=now+.25
-        item.parts={}
-        for _,part in ipairs(item.char:GetChildren()) do
-            if part:IsA("BasePart") and part.Name~="HumanoidRootPart" and
-                (part.Name=="Head" or part.Name:find("Torso") or part.Name:find("Arm") or
-                 part.Name:find("Leg") or part.Name:find("Hand") or part.Name:find("Foot")) then
-                table.insert(item.parts,part)
-            end
+local bodyBounds
+do
+    local corners={}
+    for x=-1,1,2 do for y=-1,1,2 do for z=-1,1,2 do
+        table.insert(corners,Vector3.new(x*.5,y*.5,z*.5))
+    end end end
+    -- Only rig parts define the silhouette. A Handle or a helper such as
+    -- ArmTarget must not move the bounds when it swings away from the torso.
+    local bodyNames={Head=true,Torso=true,UpperTorso=true,LowerTorso=true}
+    for _,side in ipairs({"Left","Right"}) do
+        for _,name in ipairs({" Arm"," Leg","UpperArm","LowerArm","Hand","UpperLeg","LowerLeg","Foot"}) do
+            bodyNames[side..name]=true
         end
     end
-    local l,t,r,b=math.huge,math.huge,-math.huge,-math.huge
-    for _,part in ipairs(item.parts) do
-        if part.Parent==item.char then
-            local cf,size=part.CFrame,part.Size
-            for _,corner in ipairs(corners) do
-                local p=cam:WorldToViewportPoint(cf*(size*corner))
-                if p.Z>.15 then
-                    l,t=math.min(l,p.X),math.min(t,p.Y)
-                    r,b=math.max(r,p.X),math.max(b,p.Y)
+    function bodyBounds(cam,item,now)
+        if now>=item.partsAt then
+            item.partsAt=now+.25
+            item.parts={}
+            for _,part in ipairs(item.char:GetChildren()) do
+                if bodyNames[part.Name] and part:IsA("BasePart") then
+                    table.insert(item.parts,part)
                 end
             end
         end
+        local l,t,r,b=math.huge,math.huge,-math.huge,-math.huge
+        for _,part in ipairs(item.parts) do
+            if part.Parent==item.char then
+                local cf,size=part.CFrame,part.Size
+                for _,corner in ipairs(corners) do
+                    local p=cam:WorldToScreenPoint(cf*(size*corner))
+                    if p.Z>.15 then
+                        l,t=math.min(l,p.X),math.min(t,p.Y)
+                        r,b=math.max(r,p.X),math.max(b,p.Y)
+                    end
+                end
+            end
+        end
+        -- Screen coordinates share the origin used by AbsolutePosition.
+        -- The fullscreen layer can extend left of the device safe area.
+        local origin,size=layer.AbsolutePosition,layer.AbsoluteSize
+        if size.X<=0 or size.Y<=0 or r<=l or b<=t then return end
+        l,r=l-origin.X,r-origin.X
+        t,b=t-origin.Y,b-origin.Y
+        if l>size.X or t>size.Y or r<0 or b<0 then return end
+        return math.floor(l)-1,math.floor(t)-1,math.ceil(r)+1,math.ceil(b)+1,size
     end
-    local v=cam.ViewportSize
-    if r<=l or b<=t or l>v.X or t>v.Y or r<0 or b<0 then return end
-    return math.floor(l)-1,math.floor(t)-1,math.ceil(r)+1,math.ceil(b)+1
 end
 local function updateCard(pl,cam,ray,now)
     local root,h,head=opponent(pl)
@@ -1623,7 +1637,7 @@ local function updateCard(pl,cam,ray,now)
         return
     end
     if not item then item=newCard(pl.Character) cards[pl]=item end
-    local x,y,r,b=bodyBounds(cam,item,now)
+    local x,y,r,b,size=bodyBounds(cam,item,now)
     if not x then item.box.Visible=false return end
     if now>=item.checkAt then
         item.checkAt=now+.065
@@ -1632,8 +1646,8 @@ local function updateCard(pl,cam,ray,now)
     end
     if opt.visibleOnly and not item.seen then item.box.Visible=false return end
     local tint=palette[item.seen and opt.openColor or opt.wallColor]
-    item.box.Position=px(x,y)
-    item.box.Size=px(r-x,b-y)
+    item.box.Position=UDim2.fromScale(x/size.X,y/size.Y)
+    item.box.Size=UDim2.fromScale((r-x)/size.X,(b-y)/size.Y)
     item.outline.Color=tint
     item.name.Text=pl.DisplayName
     item.name.Visible=opt.names

@@ -1,4 +1,4 @@
--- Monday HvH 3.9 | client Luau
+-- Monday HvH 4.0 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -57,7 +57,10 @@ local opt={aim=false,ring=true,radius=70,part="Head",chance=100,bots=true,
     skin=false,skinName="Котокрол",skinAccent="Off",skinTail=true,skinSpin=true,
     customHand=false,skinGun="Solar Saber",skinKnife="Karambit",skinColor="Orange",
     finish="Neon",skinScale=1,skinTilt=0,stockScope=true,
-    guiTheme="Amber",interface=true,watermark=true,hotkeys=true,hudSpeed=true,hudScale=100,hudAccent="Orange",
+    guiTheme="Amber",interface=true,watermark=true,hotkeys=true,hudSpeed=true,hudScale=100,hudAccent="Orange",hudFollow=true,
+    barScale=100,keysScale=100,speedScale=100,
+    systemSounds=true,sysVolume=30,sysPitch=1,sysOn="Drop",sysOff="Velvet",
+    sysTab="Click",sysOpen="Glass",sysClose="Wood",sysControl="Click",sysEditor="Pulse",
     hands=false,depth=.35,horiz=0,vert=0,roll=0,keepHands=true}
 local connections={}
 local function on(event,fn)
@@ -147,10 +150,21 @@ local function text(parent,title,x,y,w,h,size,button)
         obj.AutoButtonColor=false
         make("UICorner",obj,{CornerRadius=UDim.new(.5,0)})
     end
+    if button then
+        -- Press feedback fades on the button only. No global input surface.
+        on(obj.Activated,function()
+            if not obj.Parent then return end
+            local flash=make("Frame",obj,{BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0,
+                Size=UDim2.fromScale(1,1),BackgroundTransparency=.82,Active=false,Interactable=false,ZIndex=20},.25)
+            animate(flash,{BackgroundTransparency=1})
+            task.delay(.2,function() flash:Destroy() end)
+        end)
+    end
     return obj
 end
 local panel=tile(cfg.controls,0,0,386,303,rgb(18,20,26),.043)
 local cs={step=cfg.pc and 35 or 41,paint={},names={"Amber","Frost","Jade","Iris","Rose","Carbon"}}
+cs.cue=function() end
 cs.colors={
     Amber={rgb(21,22,26),rgb(32,34,40),rgb(59,47,34),rgb(255,180,72)},
     Frost={rgb(14,22,33),rgb(25,38,55),rgb(29,61,85),rgb(107,203,255)},
@@ -295,6 +309,7 @@ local function openMenu(yes)
         local field=input:GetFocusedTextBox()
         if field and field:IsDescendantOf(panel) then field:ReleaseFocus(false) end
     end
+    if yes~=panel.Visible then cs.cue(yes and "sysOpen" or "sysClose") end
     panel.Visible=yes
     saveProfile()
     if yes then
@@ -346,7 +361,7 @@ cs.tabs={
     {"Combat",{"aim","box","anti","fakeLag"}},
     {"Movement",{"hop","strafe"}},
     {"Render",{"esp","cross","tracers","lines","world","sky","fog","atmosphere"}},
-    {"Other",{"interface","third","dynamic","customFov","hands","sound"}},
+    {"Other",{"interface","systemSounds","third","dynamic","customFov","hands","sound"}},
     {"Cosmetics",{"skin","hats","customHand","trails","jumpFX","killFX"}},
     {"Configs",{}},
     {"Editors",{}}
@@ -377,6 +392,10 @@ local function toggle(key)
         if opt.skin then opt.skin=false refreshers.skin() end
     end
     refreshers[key]()
+    if key=="hudFollow" then refreshers.hudAccent() end
+    if cs.slots[key] then
+        cs.cue(opt[key] and "sysOn" or "sysOff",key=="systemSounds" and not opt[key])
+    else cs.cue("sysControl") end
     saveProfile()
 end
 local fx={defaults={}}
@@ -392,6 +411,7 @@ local function view(page,name)
     current.Visible=false
     current=page
     local main=page==menu
+    cs.cue("sysTab")
     title.Text=main and cs.tabNames[page] or name
     title.Size=px(main and 133 or 202,34)
     close.Text=main and "×" or "‹"
@@ -399,7 +419,7 @@ local function view(page,name)
     if cs.status then cs.status.Visible=main end
     for _,paint in pairs(nav) do paint(cs.p) end
     layout()
-    page.Position=px(139,49)
+    page.Position=px(148,46)
     page.Visible=true
     animate(page,{Position=px(139,46)})
     saveProfile()
@@ -484,6 +504,7 @@ on(input.InputEnded,function(i)
     if sliding and i==sliding.input then
         if not sliding.locked and i.UserInputState~=Enum.UserInputState.Cancel then sliding.change(i.Position.X) end
         endSlide()
+        cs.cue("sysControl")
         saveProfile()
     end
 end)
@@ -504,7 +525,7 @@ local function options(parent,y,key,names)
         local b=text(row,name,4+(i-1)*w,4,w,32,13,true)
         cs.tint(b,"BackgroundColor3",4)
         buttons[i]=b
-        on(b.Activated,function() opt[key]=name refresh() saveProfile() end)
+        on(b.Activated,function() opt[key]=name refresh() cs.cue("sysControl") saveProfile() end)
     end
     refresh()
 end
@@ -548,6 +569,12 @@ do
         nav[page]=function(p)
             local active=menu==page
             local color=active and p[4] or cs.dim
+            if active and not bg.Visible then
+                bg.BackgroundTransparency=1
+                animate(bg,{BackgroundTransparency=0})
+                tick.Position=px(0,cs.pitch*.5)
+                animate(tick,{Position=px(0,7)})
+            end
             bg.Visible=active
             bg.BackgroundColor3=p[3]
             tick.BackgroundColor3=color
@@ -571,7 +598,7 @@ local function swatches(parent,y,caption,key)
     text(row,caption,10,0,76,42,12).TextColor3=cs.fg
     local rings={}
     local function refresh()
-        for name,ring in pairs(rings) do ring.Enabled=opt[key]==name end
+        for name,ring in pairs(rings) do ring.Enabled=opt[key]==name and not (key=="hudAccent" and opt.hudFollow) end
     end
     refreshers[key]=refresh
     for i,name in ipairs({"Gold","Orange","Mint","Red","Blue","Pink","White"}) do
@@ -583,7 +610,16 @@ local function swatches(parent,y,caption,key)
         mark.TextXAlignment=Enum.TextXAlignment.Center
         local function check() mark.Text=opt[key]==name and "✓" or "" end
         on(rings[name]:GetPropertyChangedSignal("Enabled"),check)
-        on(b.Activated,function() opt[key]=name refresh() saveProfile() end)
+        on(b.Activated,function()
+            opt[key]=name
+            if key=="hudAccent" then
+                opt.hudFollow=false
+                refreshers.hudFollow()
+            end
+            refresh()
+            cs.cue("sysControl")
+            saveProfile()
+        end)
         check()
     end
     refresh()
@@ -666,8 +702,16 @@ local pages={
         {"Trim","hatColor","palette"},{"Size","hatSize",60,155,5,"%"},
         {"Height","hatLift",-.6,1,.05},{"Show on","hatWho",{"Self","All","Others"}}}},
     {"Interface","interface",{{"Watermark","watermark"},{"Hotkeys","hotkeys"},
-        {"Speed","hudSpeed"},{"Accent","hudAccent","palette"},{"HUD scale","hudScale",75,125,5,"%"}}}
+        {"Speed","hudSpeed"},{"Follow theme","hudFollow"},{"Accent","hudAccent","palette"},
+        {"HUD scale","hudScale",60,145,5,"%"},{"Watermark","barScale",55,175,5,"%"},
+        {"Hotkeys","keysScale",55,175,5,"%"},{"Speed","speedScale",55,175,5,"%"}}},
+    {"SystemSounds","systemSounds",{
+        {"Volume","sysVolume",0,100,5,"%"},{"Pitch","sysPitch",.65,1.6,.05,"×"},
+        {"Module on","sysOn",{"Click","Glass","Drop","Velvet","Pulse","Wood","Off"}},
+        {"Module off","sysOff",{}},{"Tabs","sysTab",{}},{"Menu open","sysOpen",{}},
+        {"Menu close","sysClose",{}},{"Controls","sysControl",{}},{"Editors","sysEditor",{}}}}
 }
+for i=4,9 do pages[27][3][i][3]=pages[27][3][3][3] end
 pages[20][3][2][3]=pages[20][3][1][3]
 local binds={}
 -- Two alternating local JSON snapshots. A partial write leaves the other version usable.
@@ -800,6 +844,28 @@ local function installProfile()
 end
 local finishProfile=installProfile()
 local views={}
+function cs.audioRow(page,y,r)
+    local row=cs.surface(page,y,40)
+    local key,choices=r[2],r[3]
+    text(row,r[1],10,0,103,40,12).TextColor3=cs.fg
+    local prev=text(row,"‹",107,0,29,40,21,true)
+    local choice=text(row,"",136,0,65,40,12,true)
+    local nextChoice=text(row,"›",201,0,32,40,21,true)
+    cs.tint(choice,"TextColor3",4)
+    refreshers[key]=function() choice.Text=opt[key] end
+    local function move(step)
+        local index=1
+        for i,t in ipairs(choices) do if t==opt[key] then index=i break end end
+        opt[key]=choices[(index-1+step)%#choices+1]
+        refreshers[key]()
+        saveProfile()
+        cs.cue(key,true)
+    end
+    on(prev.Activated,function() move(-1) end)
+    on(nextChoice.Activated,function() move(1) end)
+    on(choice.Activated,function() cs.cue(key,true) end)
+    refreshers[key]()
+end
 do
     local page=group(180)
     local opening=cs.themes
@@ -821,7 +887,7 @@ do
             mark.Visible=selected
             label.TextColor3=selected and p[4] or cs.fg
         end)
-        on(hit.Activated,function() opt.guiTheme=name cs.apply() saveProfile() end)
+        on(hit.Activated,function() opt.guiTheme=name cs.apply() cs.cue("sysControl") saveProfile() end)
     end
     cs.page=page
 end
@@ -835,7 +901,7 @@ local function cycle(parent,y,key,names)
         index=(index-1+step)%#names+1
         opt[key]=names[index]
         value.Text=names[index]
-        if step~=0 then saveProfile() end
+        if step~=0 then cs.cue("sysControl") saveProfile() end
     end
     local left=text(row,"‹",0,0,40,40,24,true)
     local right=text(row,"›",194,0,40,40,24,true)
@@ -873,7 +939,7 @@ local function handPicker(parent,y,compact)
         for j,n in ipairs(names) do if n==opt[slot] then i=j break end end
         i=(i-1+step)%#names+1
         opt[slot]=names[i]
-        if step~=0 then saveProfile() end
+        if step~=0 then cs.cue("sysControl") saveProfile() end
         stock.Visible=names[i]=="Stock"
         label.Text=names[i]
         label.TextColor3=cs.p[4]
@@ -885,8 +951,8 @@ local function handPicker(parent,y,compact)
             b.TextColor3=slot==key and cs.black or cs.dim
         end
     end
-    on(gun.Activated,function()slot="skinGun" update(0)end)
-    on(knife.Activated,function()slot="skinKnife" update(0)end)
+    on(gun.Activated,function()slot="skinGun" update(0) cs.cue("sysControl") end)
+    on(knife.Activated,function()slot="skinKnife" update(0) cs.cue("sysControl") end)
     on(back.Activated,function()update(-1)end)
     on(nextItem.Activated,function()update(1)end)
     on(label.Activated,function()update(1)end)
@@ -921,7 +987,8 @@ for i,def in ipairs(pages) do
         y=137
     end
     for _,r in ipairs(def[3]) do
-        if r[2]=="skinGun" then y=handPicker(page,y,false)-45
+        if def[2]=="systemSounds" and type(r[3])=="table" then cs.audioRow(page,y,r)
+        elseif r[2]=="skinGun" then y=handPicker(page,y,false)-45
         elseif r[2]=="skinKnife" then y=y-45
         elseif r[3]=="palette" then swatches(page,y,r[1],r[2])
         elseif type(r[3])=="table" and #r[3]>4 then cycle(page,y,r[2],r[3])
@@ -929,6 +996,12 @@ for i,def in ipairs(pages) do
         elseif r[3] then slider(page,y,r) y=y+16
         else switch(page,y,r[1],r[2],false) end
         y=y+45
+    end
+    if def[2]=="systemSounds" then
+        cs.audioNote=text(page,"Tap a sound to preview",0,y,234,24,12)
+        cs.audioNote.TextColor3=cs.dim
+        cs.audioNote.TextXAlignment=Enum.TextXAlignment.Center
+        y=y+26
     end
     if def[2]=="cross" then
         local card=cs.surface(page,y,64)
@@ -1141,6 +1214,7 @@ do
         on(b.Activated,function()
             if busy then return end
             busy=true
+            cs.cue("sysControl")
             local ok=pcall(f)
             busy=false
             if not ok then pending=nil say("Check code or storage",true) end
@@ -1214,17 +1288,18 @@ do
     local open=editorButton(0,"Edit binds","Keys, size and button positions")
     fx.editHud=editorButton(70,"Edit HUD","Watermark, Hotkeys and speed")
     local dock=tile(cfg.controls,0,0,316,98,ink,.26)
+    cs.tint(dock,"BackgroundColor3",1)
     dock.AnchorPoint=Vector2.new(.5,0)
     dock.Position=UDim2.new(.5,0,0,12)
     dock.Active=true
     dock.ZIndex=10
     dock.Visible=false
     local ds=make("UIScale",dock,{Scale=1})
-    make("UIStroke",dock,{Color=orange,Transparency=.3})
+    cs.tint(make("UIStroke",dock,{Color=orange,Transparency=.3}),"Color",4)
     local function chip(label,x,y,w,accent)
         local b=text(dock,label,x,y,w,36,13,true)
         b.BackgroundTransparency=0
-        b.BackgroundColor3=accent and gold or slate
+        cs.tint(b,"BackgroundColor3",accent and 4 or 2)
         b.TextColor3=accent and ink or white
         return b
     end
@@ -1238,8 +1313,8 @@ do
     local keyBtn=chip("Key",47,52,76)
     local resize=text(dock,"",127,51,179,38,12,true)
     local rail=tile(resize,7,17,120,4,slate)
-    local fill=tile(rail,0,0,0,4,orange)
-    local knob=tile(rail,0,0,15,15,gold)
+    local fill=cs.tint(tile(rail,0,0,0,4,orange),"BackgroundColor3",4)
+    local knob=cs.tint(tile(rail,0,0,15,15,gold),"BackgroundColor3",4)
     knob.AnchorPoint=mid
     local amount=text(resize,"",132,0,47,38,12)
     amount.TextXAlignment=Enum.TextXAlignment.Center
@@ -1253,10 +1328,10 @@ do
         btn.Size=px(w,h)
         btn.TextSize=math.floor(w*.137)
         btn.Position=px(math.floor(b.x*math.max(0,s.X-w)+.5),math.floor(b.y*math.max(0,s.Y-h)+.5))
-        btn.BackgroundColor3=opt[k] and orange or ink
+        btn.BackgroundColor3=opt[k] and cs.p[4] or cs.p[1]
         btn.TextColor3=opt[k] and ink or white
         btn.ZIndex=editing and (key()==k and 9 or 8) or 3
-        btn.Edge.Color=editing and key()==k and white or gold
+        btn.Edge.Color=editing and key()==k and white or cs.p[4]
         btn.Edge.Thickness=editing and key()==k and 2 or 1
         btn.Edge.Transparency=(editing or opt[k]) and 0 or .46
     end
@@ -1265,11 +1340,11 @@ do
         local b=binds[key()]
         name.Text=pages[selected][1]
         add.Text=b and "Delete" or "Add"
-        add.TextColor3=b and rgb(255,149,96) or gold
+        add.TextColor3=b and rgb(255,149,96) or cs.p[4]
         keyBtn.Visible=true
         keyBtn.Text=waiting and "Press…" or (b and b.code) or "Key"
         keyBtn.TextSize=#keyBtn.Text>8 and 10 or 13
-        keyBtn.BackgroundColor3=waiting and gold or slate
+        keyBtn.BackgroundColor3=waiting and cs.p[4] or cs.p[2]
         keyBtn.TextColor3=waiting and ink or white
         resize.Visible=b~=nil
         if b then
@@ -1337,8 +1412,8 @@ do
     end)
     on(input.WindowFocusReleased,function() holding=nil waiting=false refresh() end)
     on(gui:GetPropertyChangedSignal("AbsoluteSize"),refresh)
-    on(prev.Activated,function() focus(selected-1) end)
-    local function advance() focus(selected+1) end
+    on(prev.Activated,function() focus(selected-1) cs.cue("sysControl") end)
+    local function advance() focus(selected+1) cs.cue("sysControl") end
     on(nextBtn.Activated,advance)
     on(name.Activated,advance)
     on(flip.Activated,function()
@@ -1441,6 +1516,7 @@ do
     local function leaveEditor(reopen)
         editing,dock.Visible,fab.Visible=false,false,not cfg.pc
         focus(selected)
+        if not reopen then cs.cue("sysClose") end
         openMenu(reopen)
     end
     local function newBind()
@@ -1450,6 +1526,7 @@ do
     end
     on(add.Activated,function()
         local k=key()
+        cs.cue("sysControl")
         if binds[k] then binds[k]=nil else binds[k]=newBind() end
         focus(selected)
         saveProfile()
@@ -1494,6 +1571,7 @@ do
                 for _,b in pairs(binds) do if b.code==code then b.code=nil end end
                 binds[k]=binds[k] or newBind()
                 binds[k].code=code
+                cs.cue("sysControl")
                 saveProfile()
             end
             refresh()
@@ -1502,13 +1580,16 @@ do
         end
     end)
     on(open.Activated,function()
+        cs.cue("sysEditor")
         endSlide()
         editing,dock.Visible,panel.Visible,fab.Visible=true,true,false,false
         focus(selected)
+        dock.BackgroundTransparency=.7
+        animate(dock,{BackgroundTransparency=0})
     end)
     on(done.Activated,function() leaveEditor(true) end)
     fx.bindRefresh=refresh
-    refresh()
+    cs.watch(refresh)
 end
 
 local function filter(char)
@@ -5028,6 +5109,112 @@ on(gui.Destroying,fx.shutdown)
 run:BindToRenderStep(before,Enum.RenderPriority.Camera.Value-2,undo)
 run:BindToRenderStep(after,Enum.RenderPriority.Last.Value-1,renderCamera)
 run:BindToRenderStep(token.."ESP",Enum.RenderPriority.Last.Value,render)
+-- Local UI cues, independent of weapon feedback. Short mono PCM one-shots.
+do
+    -- start Hz, end Hz, duration, decay, noise mix, fallback asset, speed
+    local presets={
+        Click={1550,480,.058,6,.35,ids.Marker,1.6},
+        Glass={1750,1620,.19,5,.01,ids.Bell,1.35},
+        Drop={380,850,.125,5,.012,ids.Ping,.88},
+        Velvet={630,280,.11,5,.055,ids.Marker,.75},
+        Pulse={940,1470,.095,4,.025,ids.Spark,1.5},
+        Wood={440,240,.082,6,.22,ids.Spark,.86}
+    }
+    local function wav(p)
+        local rate=22050
+        local n=math.floor(rate*p[3])
+        local function u16(x) return string.char(x%256,math.floor(x/256)%256) end
+        local function u32(x) return u16(x)..u16(math.floor(x/65536)) end
+        local samples={}
+        local seed=427
+        for i=0,n-1 do
+            local t,x=i/rate,i/n
+            seed=seed*16807%2147483647
+            local phase=2*math.pi*t*(p[1]+.5*(p[2]-p[1])*x)
+            local body=.73*math.sin(phase)+.26*math.sin(phase*2.37)
+            local envelope=math.min(1,i/32,(n-1-i)/96)*math.exp(-p[4]*x)
+            local signal=(1-p[5])*body+p[5]*(seed/1073741824-1)
+            samples[i+1]=u16(math.floor(29500*envelope*signal))
+        end
+        local data=table.concat(samples)
+        return "RIFF"..u32(36+#data).."WAVEfmt "..u32(16)..u16(1)..u16(1)..
+            u32(rate)..u32(2*rate)..u16(2)..u16(16).."data"..u32(#data)..data
+    end
+    local pool,serial={},0
+    local function build(name,p)
+        local asset=getcustomasset or getsynasset
+        if type(asset)=="function" and type(writefile)=="function" then
+            local ok,path=pcall(function()
+                local key="MondayUI_40_"..name..".wav"
+                writefile(key,wav(p))
+                return asset(key)
+            end)
+            if ok and type(path)=="string" and path~="" then
+                return make("Sound",gui,{Name="MondayUI_"..name,SoundId=path}),1
+            end
+        end
+        return make("Sound",gui,{Name="MondayUI_"..name,SoundId="rbxassetid://"..p[6]}),p[7]
+    end
+    local function play(name,preview,ticket)
+        local p=presets[name]
+        if not p or dead then return end
+        local slot=pool[name]
+        if not slot then
+            local snd,speed=build(name,p)
+            slot={sound=snd,speed=speed}
+            pool[name]=slot
+        end
+        if dead or (not preview and not opt.systemSounds) then return end
+        local snd=slot.sound
+        local function start()
+            snd:Stop()
+            snd.TimePosition=0
+            snd.Volume=opt.sysVolume*.01
+            snd.PlaybackSpeed=slot.speed*opt.sysPitch
+            snd:Play()
+        end
+        start()
+        if preview then cs.audioNote.Text=name..(slot.speed==1 and "  •  Local" or "  •  Fallback") end
+        if not snd.IsLoaded then
+            task.delay(1.5,function()
+                if dead or slot.sound~=snd or snd.IsLoaded then return end
+                if slot.speed==1 then
+                    snd:Stop()
+                    snd.SoundId="rbxassetid://"..p[6]
+                    slot.speed=p[7]
+                    if preview and ticket==serial then
+                        cs.audioNote.Text=name.."  •  Fallback"
+                        start()
+                        task.delay(2,function()
+                            if not dead and ticket==serial and not snd.IsLoaded then cs.audioNote.Text="Audio unavailable" end
+                        end)
+                    end
+                elseif preview and ticket==serial then
+                    cs.audioNote.Text="Audio unavailable"
+                end
+            end)
+        end
+    end
+    function cs.cue(event,preview)
+        if dead or (not opt.systemSounds and not preview) then return end
+        local name=opt[event]
+        if preview then
+            serial=serial+1
+            for _,slot in pairs(pool) do slot.sound:Stop() end
+            if name=="Off" then cs.audioNote.Text="Muted" return end
+        end
+        if not presets[name] or opt.sysVolume<=0 then
+            if preview then cs.audioNote.Text="Muted" end
+            return
+        end
+        local ticket=serial
+        task.defer(function()
+            if dead or (preview and ticket~=serial) then return end
+            local ok=pcall(play,name,preview,ticket)
+            if not ok and preview and not dead then cs.audioNote.Text="Audio unavailable" end
+        end)
+    end
+end
 -- Interface is a passive overlay. It only reads existing bind and avatar state.
 function fx.installInterface()
     local function passive(obj)
@@ -5036,6 +5223,7 @@ function fx.installInterface()
         obj.Interactable=false
         return obj
     end
+    local edges={}
     local function plate(name,w,h,r,ax,ay)
         local obj=passive(tile(gui,0,0,w,h,white,r))
         obj.Name=name
@@ -5043,12 +5231,13 @@ function fx.installInterface()
         obj.Visible=false
         obj.BackgroundTransparency=.07
         obj.ZIndex=2
-        gradient(obj,rgb(47,33,23),rgb(18,15,16))
-        make("UIStroke",obj,{Color=muted,Thickness=1,Transparency=.65})
+        obj.BackgroundColor3=cs.p[1]
+        edges[obj]=make("UIStroke",obj,{Color=cs.p[4],Thickness=1,Transparency=.53})
         return obj,make("UIScale",obj,{Scale=1})
     end
     local function caption(parent,s,x,y,w,h,size,align)
         local t=passive(text(parent,s,x,y,w,h,size))
+        t.TextColor3=cs.fg
         t.TextTruncate=Enum.TextTruncate.AtEnd
         t.TextXAlignment=align or Enum.TextXAlignment.Center
         return t
@@ -5057,22 +5246,21 @@ function fx.installInterface()
         if t.Text~=s then t.Text=s end
     end
     local left,right=Enum.TextXAlignment.Left,Enum.TextXAlignment.Right
-    local bar,bs=plate("MondayWatermark",510,28,.5,.5,0)
-    local brand=passive(tile(bar,4,4,72,20,orange))
-    local mark=caption(brand,"Monday",0,0,72,20,12)
+    local bar,bs=plate("MondayWatermark",404,24,.5,.5,0)
+    local brand=passive(tile(bar,3,3,60,18,orange,.5))
+    local mark=caption(brand,"Monday",0,0,60,18,11)
     mark.Font=Enum.Font.GothamBold
-    mark.TextColor3=ink
-    local nick=caption(bar,me.Name,82,0,130,28,12)
-    local place=caption(bar,"#"..tostring(game.PlaceId),221,0,143,28,12)
-    local fps=caption(bar,"– FPS",372,0,65,28,12)
-    local ping=caption(bar,"– ms",444,0,60,28,12)
+    local nick=caption(bar,me.Name,67,0,98,24,11)
+    local place=caption(bar,"#"..tostring(game.PlaceId),172,0,110,24,11)
+    local fps=caption(bar,"– FPS",289,0,54,24,11)
+    local ping=caption(bar,"– ms",349,0,51,24,11)
     local dividers={}
-    for i,x in ipairs({216,368,440}) do
-        local line=passive(tile(bar,x,8,1,12,white))
-        line.BackgroundTransparency=.76
+    for i,x in ipairs({168,285,346}) do
+        local line=passive(tile(bar,x,7,1,10,cs.dim))
+        line.BackgroundTransparency=.64
         dividers[i]=line
     end
-    local keys,ks=plate("MondayHotkeys",178,32,.09,0,0)
+    local keys,ks=plate("MondayHotkeys",178,30,.18,0,0)
     local titleKey=caption(keys,"Hotkeys",12,1,92,28,13,left)
     titleKey.Font=Enum.Font.GothamBold
     local count=caption(keys,"",104,1,62,28,11,right)
@@ -5082,42 +5270,49 @@ function fx.installInterface()
     local value=caption(speed,"0.0",32,0,49,36,16,right)
     value.Font=Enum.Font.GothamBold
     caption(speed,"studs/s",86,1,46,36,11,left).TextColor3=white
-    local stripes={}
+    local stripes,levels={},{}
     for i=1,3 do
         local h=5+i*4
         local stripe=passive(tile(speed,7+i*6,(36-h)*.5,4,h,orange))
         stripe.Rotation=17
         stripes[i]=stripe
     end
-    local empty=caption(keys,"No binds",12,33,154,22,12,left)
-    empty.TextColor3=muted
     local rows,allKeys={},{}
+    local lastHeight=0
     local short={LeftControl="LCtrl",RightControl="RCtrl",LeftShift="LShift",
         LeftAlt="LAlt",RightAlt="RAlt",Backspace="Bksp",CapsLock="Caps",Return="Enter"}
     local function showBinds(h,scale,accent)
-        local n,enabled=0,0
+        if not keys.Visible then
+            keys.BackgroundTransparency=.85
+            animate(keys,{BackgroundTransparency=.07})
+        end
+        local n=0
         for _,def in ipairs(pages) do
             local b=binds[def[2]]
-            if b then
+            if b and opt[def[2]] and (b.code or not cfg.pc) then
                 n=n+1
                 allKeys[n]=def
-                if opt[def[2]] then enabled=enabled+1 end
             end
         end
         keys.Visible=true
-        empty.Visible=n==0
         local capacity=math.max(1,math.floor((h*(cfg.pc and .66 or .46)/scale-36)/22))
         local total=math.max(1,math.ceil(n/capacity))
         local page=fx.hudEditing and 0 or math.floor(os.clock()/4)%total
         local first=page*capacity
         local visible=math.min(n-first,capacity)
-        local height=36+math.max(1,math.min(n,capacity))*22
-        keys.Size=px(178,height)
-        put(count,total==1 and (enabled.."/"..n) or string.format("%d · %d/%d",enabled,page+1,total))
+        local height=n==0 and 30 or 36+visible*22
+        if lastHeight~=height then
+            if lastHeight==0 or fx.hudEditing then keys.Size=px(178,height)
+            else animate(keys,{Size=px(178,height)}) end
+            lastHeight=height
+        end
+        line.Visible=n>0
+        count.Visible=total>1
+        put(count,total>1 and (page+1).."/"..total or "")
         for i=1,math.max(visible,#rows) do
             local row=rows[i]
+            local y=33+(i-1)*22
             if not row then
-                local y=33+(i-1)*22
                 local badge=passive(tile(keys,116,y+2,51,18,accent))
                 badge.BackgroundTransparency=.82
                 row={name=caption(keys,"",12,y,102,22,12,left),badge=badge,
@@ -5128,17 +5323,32 @@ function fx.installInterface()
             row.badge.Visible=i<=visible
             if i<=visible then
                 local def=allKeys[first+i]
-                local active=opt[def[2]]
-                local code=binds[def[2]].code or (cfg.pc and "—" or "Touch")
+                local code=binds[def[2]].code or "Touch"
+                if row.key~=def[2] then
+                    row.key=def[2]
+                    row.name.TextTransparency=1
+                    row.name.Position=px(5,y)
+                    row.badge.BackgroundTransparency=1
+                    animate(row.name,{TextTransparency=0,Position=px(12,y)})
+                    animate(row.badge,{BackgroundTransparency=.82})
+                end
                 put(row.name,def[1])
-                put(row.code,short[code] or code)
-                row.code.TextSize=#row.code.Text>6 and 9 or 11
-                row.name.TextColor3=active and white or rgb(185,174,165)
-                row.badge.BackgroundColor3=active and accent or white
-                row.badge.BackgroundTransparency=active and .78 or .93
-                row.code.TextColor3=active and accent or rgb(185,174,165)
+                put(row.code,"["..(short[code] or code).."]")
+                row.code.TextSize=#row.code.Text>7 and 9 or 11
+                row.name.TextColor3=cs.fg
+                row.badge.BackgroundColor3=accent
+                row.code.TextColor3=accent
+            else
+                row.key=nil
             end
         end
+    end
+    local function reveal(obj,yes)
+        if yes and not obj.Visible then
+            obj.BackgroundTransparency=.85
+            animate(obj,{BackgroundTransparency=.07})
+        end
+        obj.Visible=yes
     end
     local function measure()
         local char=me.Character
@@ -5156,66 +5366,114 @@ function fx.installInterface()
         return market:GetProductInfoAsync(game.PlaceId,Enum.InfoType.Asset).Name
     end
     local function pingSeconds() return me:GetNetworkPing() end
-    local lastW,lastH,lastScale,lastTint,light
+    local lastW,lastH,lastScale,lastTint,lastTheme,lastBar,lastKeys,lastSpeed,light
     local function layoutHud(w,h)
         local scale=opt.hudScale*.01
-        local accent=palette[opt.hudAccent] or orange
-        if w~=lastW or h~=lastH or scale~=lastScale or accent~=lastTint then
-            lastW,lastH,lastScale,lastTint=w,h,scale,accent
-            local compact=w<640*scale
-            local width=compact and 388 or 510
-            bs.Scale=math.min(scale,(w-16)/width)
-            ks.Scale=math.min(scale,w/455,h/325)
-            ss.Scale=math.min(scale,w/370,h/325)
-            bar.Size=px(width,28)
-            brand.Size=px(compact and 26 or 72,20)
+        local theme=cs.p
+        local accent=opt.hudFollow and theme[4] or palette[opt.hudAccent] or orange
+        if w~=lastW or h~=lastH or scale~=lastScale or accent~=lastTint or lastTheme~=theme
+            or opt.barScale~=lastBar or opt.keysScale~=lastKeys or opt.speedScale~=lastSpeed then
+            lastW,lastH,lastScale,lastTint,lastTheme=w,h,scale,accent,theme
+            lastBar,lastKeys,lastSpeed=opt.barScale,opt.keysScale,opt.speedScale
+            local compact=w<465*scale
+            local width=compact and 304 or 404
+            bs.Scale=math.min(scale*lastBar*.01,(w-16)/width,(h-12)/24)
+            ks.Scale=math.min(scale*lastKeys*.01,(w-16)/178,(h-16)/58)
+            ss.Scale=math.min(scale*lastSpeed*.01,(w-16)/136,(h-16)/36)
+            bar.Size=px(width,24)
+            brand.Size=px(compact and 22 or 60,18)
             mark.Size=brand.Size
             put(mark,compact and "M" or "Monday")
-            nick.Position=px(compact and 34 or 82,0)
-            nick.Size=px(compact and 90 or 130,28)
-            place.Position=px(compact and 132 or 221,0)
-            place.Size=px(compact and 110 or 143,28)
-            fps.Position=px(width-138,0)
-            ping.Position=px(width-66,0)
-            dividers[1].Position=px(compact and 128 or 216,8)
-            dividers[2].Position=px(width-142,8)
-            dividers[3].Position=px(width-70,8)
-            brand.BackgroundColor3=accent
+            nick.Position=px(compact and 28 or 67,0)
+            nick.Size=px(compact and 69 or 98,24)
+            place.Position=px(compact and 104 or 172,0)
+            place.Size=px(compact and 77 or 110,24)
+            fps.Position=px(width-115,0)
+            ping.Position=px(width-55,0)
+            dividers[1].Position=px(compact and 100 or 168,7)
+            dividers[2].Position=px(width-119,7)
+            dividers[3].Position=px(width-58,7)
+            light=accent:Lerp(cs.fg,.23)
+            for _,obj in ipairs({bar,keys,speed}) do
+                local edge=edges[obj]
+                animate(obj,{BackgroundColor3=theme[1]})
+                animate(edge,{Color=accent})
+            end
+            animate(brand,{BackgroundColor3=accent})
             local bright=.21*accent.R+.72*accent.G+.07*accent.B
-            mark.TextColor3=bright>.48 and ink or white
-            light=accent:Lerp(white,.32)
-            fps.TextColor3=light
-            ping.TextColor3=light
-            titleKey.TextColor3=light
-            count.TextColor3=muted
-            for _,stripe in ipairs(stripes) do stripe.BackgroundColor3=accent end
+            mark.TextColor3=bright>.48 and cs.black or cs.fg
+            for _,obj in ipairs({fps,ping,titleKey,count}) do animate(obj,{TextColor3=light}) end
+            for _,stripe in ipairs(stripes) do animate(stripe,{BackgroundColor3=accent}) end
         end
         return light
     end
     -- Only the editor has input surfaces. The three HUD panels stay passive.
     local items={
-        {id="bar",obj=bar,scale=bs},
-        {id="keys",obj=keys,scale=ks},
-        {id="speed",obj=speed,scale=ss}
+        {id="bar",label="Watermark",setting="barScale",obj=bar,scale=bs},
+        {id="keys",label="Hotkeys",setting="keysScale",obj=keys,scale=ks},
+        {id="speed",label="Speed",setting="speedScale",obj=speed,scale=ss}
     }
     local held
-    local tools=tile(cfg.controls,0,0,210,46,ink,.5)
+    local tools=tile(cfg.controls,0,0,300,87,ink,.18)
     tools.Name="MondayHudTools"
     tools.Visible=false
     tools.AnchorPoint=Vector2.new(.5,1)
     tools.Position=UDim2.new(.5,0,1,-8)
     tools.ZIndex=15
     local zoom=make("UIScale",tools,{Scale=1})
-    local function button(label,x,w,color)
-        local b=text(tools,label,x,5,w,36,13,true)
+    local function button(label,x,w)
+        local b=text(tools,label,x,6,w,34,12,true)
         b.BackgroundTransparency=0
-        b.BackgroundColor3=color
+        b.TextColor3=cs.fg
+        cs.tint(b,"BackgroundColor3",2)
         return b
     end
-    local side=button("↕",5,36,slate)
-    local reset=button("Reset",46,76,slate)
-    local done=button("Done",127,78,gold)
-    done.TextColor3=ink
+    cs.tint(tools,"BackgroundColor3",1)
+    local side=button("↕",6,33)
+    local which=button("Watermark",44,107)
+    local reset=button("Reset",156,65)
+    local done=button("Done",226,68)
+    cs.tint(done,"BackgroundColor3",4)
+    done.TextColor3=cs.black
+    cs.tint(which,"TextColor3",4)
+    local resize=text(tools,"",7,42,286,40,12,true)
+    resize.Name="HudResize"
+    local rail=tile(resize,12,18,203,4,rgb(79,82,91))
+    local fill=cs.tint(tile(rail,0,0,0,4,orange),"BackgroundColor3",4)
+    local thumb=cs.tint(tile(rail,0,0,14,14,orange),"BackgroundColor3",4)
+    thumb.AnchorPoint=Vector2.new(.5,.5)
+    local percent=caption(resize,"",224,0,55,40,12,right)
+    local chosen=1
+    local function selectItem(index)
+        chosen=index
+        local item=items[index]
+        local s=opt[item.setting]
+        which.Text=item.label.."  ›"
+        put(percent,s.."%")
+        local fraction=(s-55)/120
+        thumb.Position=UDim2.fromScale(fraction,.5)
+        fill.Size=UDim2.fromScale(fraction,1)
+        for i,v in ipairs(items) do
+            v.edge.Color=i==index and cs.p[4] or cs.dim
+            v.edge.Thickness=i==index and 2 or 1
+            v.hit.BackgroundColor3=cs.p[4]
+        end
+    end
+    on(which.Activated,function()
+        if not held then selectItem(chosen%#items+1) cs.cue("sysControl") end
+    end)
+    local function adjust(i)
+        local x=math.clamp((i.Position.X-rail.AbsolutePosition.X)/math.max(1,rail.AbsoluteSize.X),0,1)
+        opt[items[chosen].setting]=55+5*math.floor(x*24+.5)
+        selectItem(chosen)
+        saveProfile(true)
+    end
+    on(resize.InputBegan,function(i)
+        if not fx.hudEditing or held then return end
+        if i.UserInputType~=Enum.UserInputType.Touch and i.UserInputType~=Enum.UserInputType.MouseButton1 then return end
+        held={item=items[chosen],input=i,sizing=true}
+        adjust(i)
+    end)
     local function position(item)
         local obj=item.obj
         local screen=gui.AbsoluteSize
@@ -5242,11 +5500,12 @@ function fx.installInterface()
     end
     local function stopDrag()
         if not held then return end
-        held.item.edge.Color=gold
+        if held.sizing then cs.cue("sysControl") end
+        selectItem(chosen)
         held=nil
         saveProfile()
     end
-    for _,item in ipairs(items) do
+    for index,item in ipairs(items) do
         item.x,item.y="hud_"..item.id.."X","hud_"..item.id.."Y"
         local hit=tile(cfg.controls,0,0,1,1,gold,.3)
         hit.Name="Move_"..item.id
@@ -5259,6 +5518,7 @@ function fx.installInterface()
         on(hit.InputBegan,function(i)
             if not fx.hudEditing or held or not item.left then return end
             if i.UserInputType~=Enum.UserInputType.Touch and i.UserInputType~=Enum.UserInputType.MouseButton1 then return end
+            selectItem(index)
             held={item=item,input=i,x=i.Position.X,y=i.Position.Y,left=item.left,top=item.top}
             item.edge.Color=white
         end)
@@ -5267,6 +5527,7 @@ function fx.installInterface()
         if not held then return end
         if held.input~=i and not (held.input.UserInputType==Enum.UserInputType.MouseButton1
             and i.UserInputType==Enum.UserInputType.MouseMovement) then return end
+        if held.sizing then adjust(i) return end
         local item=held.item
         local x=held.left+i.Position.X-held.x-4
         local y=held.top+i.Position.Y-held.y-4
@@ -5286,15 +5547,21 @@ function fx.installInterface()
     on(reset.Activated,function()
         stopDrag()
         for _,item in ipairs(items) do
+            opt[item.setting]=100
             opt[item.x],opt[item.y]=-1,-1
             position(item)
         end
+        opt.hudScale=100
+        for _,k in ipairs({"hudScale","barScale","keysScale","speedScale"}) do if refreshers[k] then refreshers[k]() end end
+        selectItem(chosen)
+        cs.cue("sysControl")
         saveProfile()
     end)
     function fx.endHud(reopen)
         if not fx.hudEditing then return end
         stopDrag()
         fx.hudEditing=false
+        for _,item in ipairs(items) do refreshers[item.setting]() end
         tools.Visible=false
         done.Modal=false
         for _,item in ipairs(items) do
@@ -5303,6 +5570,7 @@ function fx.installInterface()
             item.obj.Visible=false
         end
         fab.Visible=not cfg.pc
+        if not reopen then cs.cue("sysClose") end
         openMenu(reopen)
         fx.bindRefresh()
         if fx.syncPointer then fx.syncPointer() end
@@ -5311,7 +5579,11 @@ function fx.installInterface()
     on(fx.editHud.Activated,function()
         endSlide()
         fx.hudEditing=true
+        cs.cue("sysEditor")
+        selectItem(chosen)
         tools.Visible=true
+        tools.BackgroundTransparency=.75
+        animate(tools,{BackgroundTransparency=0})
         done.Modal=cfg.pc
         fab.Visible=false
         for _,item in ipairs(items) do item.obj.Parent=cfg.controls end
@@ -5319,6 +5591,12 @@ function fx.installInterface()
         fx.bindRefresh()
         if fx.syncPointer then fx.syncPointer() end
     end)
+    local function metric(obj,str)
+        if obj.Text==str then return end
+        obj.Text=str
+        obj.TextTransparency=.26
+        animate(obj,{TextTransparency=0})
+    end
     local ticks,frames,elapsed,delay=0,0,0,1
     local running=false
     on(run.RenderStepped,function(dt)
@@ -5345,7 +5623,7 @@ function fx.installInterface()
         ticks=ticks%.1
         running=true
         local accent=layoutHud(size.X,size.Y)
-        bar.Visible=edit or (opt.watermark and not editing)
+        reveal(bar,edit or (opt.watermark and not editing))
         if bar.Visible then
             if not queried then
                 queried=true
@@ -5355,28 +5633,32 @@ function fx.installInterface()
                 end)
             end
             if elapsed>=.5 then
-                put(fps,math.floor(frames/elapsed+.5).." FPS")
+                metric(fps,math.floor(frames/elapsed+.5).." FPS")
                 elapsed,frames=0,0
             end
             if delay>=1 then
                 delay=0
                 local ok,s=pcall(pingSeconds)
                 local valid=ok and type(s)=="number" and s>=0 and s<math.huge
-                put(ping,valid and (math.floor(s*1000+.5).." ms") or "– ms")
+                metric(ping,valid and (math.floor(s*1000+.5).." ms") or "– ms")
             end
         end
         if opt.hotkeys or edit then showBinds(size.Y,ks.Scale,accent) else keys.Visible=false end
-        speed.Visible=edit or (opt.hudSpeed and not editing)
+        reveal(speed,edit or (opt.hudSpeed and not editing))
         if speed.Visible then
             local s=measure()
             local number=s>=999.95 and string.format("%.0f",s) or string.format("%.1f",s)
             value.TextSize=#number>4 and 13 or 16
             put(value,number)
             for i,stripe in ipairs(stripes) do
-                stripe.BackgroundTransparency=s>=math.max(.05,(i-1)*8) and .02 or .72
+                local alpha=s>=math.max(.05,(i-1)*8) and .02 or .72
+                if levels[i]~=alpha then
+                    levels[i]=alpha
+                    animate(stripe,{BackgroundTransparency=alpha})
+                end
             end
         end
-        if edit then zoom.Scale=math.min(1,(size.X-12)/210) end
+        if edit then zoom.Scale=math.min(1,(size.X-12)/300) end
         for _,item in ipairs(items) do if item.obj.Visible then position(item) end end
     end)
 end

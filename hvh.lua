@@ -1,4 +1,4 @@
--- Monday HvH 4.0 | client Luau
+-- Monday HvH 4.1 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -58,7 +58,7 @@ local opt={aim=false,ring=true,radius=70,part="Head",chance=100,bots=true,
     customHand=false,skinGun="Solar Saber",skinKnife="Karambit",skinColor="Orange",
     finish="Neon",skinScale=1,skinTilt=0,stockScope=true,
     guiTheme="Amber",interface=true,watermark=true,hotkeys=true,hudSpeed=true,hudScale=100,hudAccent="Orange",hudFollow=true,
-    barScale=100,keysScale=100,speedScale=100,
+    barScale=100,keysScale=100,speedScale=100,barWidth=236,keysWidth=112,speedWidth=136,
     systemSounds=true,sysVolume=30,sysPitch=1,sysOn="Drop",sysOff="Velvet",
     sysTab="Click",sysOpen="Glass",sysClose="Wood",sysControl="Click",sysEditor="Pulse",
     hands=false,depth=.35,horiz=0,vert=0,roll=0,keepHands=true}
@@ -225,6 +225,30 @@ cs.themes=text(panel,"Themes",277,8,64,28,11,true)
 cs.themes.BackgroundTransparency=0
 cs.tint(cs.themes,"BackgroundColor3",3)
 cs.tint(cs.themes,"TextColor3",4)
+-- Same four strokes and diamond for the launcher and its compact HUD mark.
+function cs.monogram(parent,cx,cy,k,color)
+    local parts={}
+    local function add(x,y,w,h,a,r)
+        local p=tile(parent,cx+(x-23)*k,cy+(y-25)*k,w*k,h*k,color,r)
+        p.AnchorPoint=mid
+        p.Rotation=a
+        p.ZIndex=2
+        p.Active=false
+        p.Interactable=false
+        p.Selectable=false
+        parts[#parts+1]=p
+    end
+    local function stroke(ax,ay,bx,by)
+        local dx,dy=bx-ax,by-ay
+        add((ax+bx)*.5,(ay+by)*.5,math.sqrt(dx*dx+dy*dy)+4,4.2,math.deg(math.atan2(dy,dx)),.5)
+    end
+    stroke(12,33,16,19)
+    stroke(16,19,23,28)
+    stroke(23,28,30,19)
+    stroke(30,19,34,33)
+    add(23,17.5,3,3,45,.14)
+    return parts
+end
 local fab=text(cfg.controls,"",20,86,46,46,20,true)
 fab.Visible=not cfg.pc
 fab.ZIndex=6
@@ -251,17 +275,9 @@ do
     end
     local rim=shape(fab,3,3,40,40,snow,0,1,1)
     cs.tint(make("UIStroke",rim,{Thickness=1,Transparency=.76}),"Color",4)
-    local function stroke(ax,ay,bx,by)
-        local dx,dy=bx-ax,by-ay
-        local p=knit(fab,(ax+bx)*.5,(ay+by)*.5,math.sqrt(dx*dx+dy*dy)+4,4.2,math.deg(math.atan2(dy,dx)),2)
-        p.AnchorPoint=mid
-        return p
-    end
-    stroke(12,33,16,19)
-    shade(stroke(16,19,23,28),snow,rgb(188,180,185))
-    stroke(23,28,30,19)
-    stroke(30,19,34,33)
-    knit(fab,21.5,16,3,3,45,2,.14)
+    local strokes=cs.monogram(fab,23,25,1,cs.p[4])
+    for _,part in ipairs(strokes) do cs.tint(part,"BackgroundColor3",4) end
+    shade(strokes[2],snow,rgb(188,180,185))
     -- Tilted wool beanie with a folded ribbed cuff, chevron stitches and woven label.
     local cap=shape(fab,-3,-13,40,26,snow,-19,4,1)
     cap.Name="MondayKnit"
@@ -704,7 +720,9 @@ local pages={
     {"Interface","interface",{{"Watermark","watermark"},{"Hotkeys","hotkeys"},
         {"Speed","hudSpeed"},{"Follow theme","hudFollow"},{"Accent","hudAccent","palette"},
         {"HUD scale","hudScale",60,145,5,"%"},{"Watermark","barScale",55,175,5,"%"},
-        {"Hotkeys","keysScale",55,175,5,"%"},{"Speed","speedScale",55,175,5,"%"}}},
+        {"Hotkeys","keysScale",55,175,5,"%"},{"Speed","speedScale",55,175,5,"%"},
+        {"Watermark width","barWidth",208,420,4," px"},{"Hotkeys width","keysWidth",96,216,4," px"},
+        {"Speed width","speedWidth",112,208,4," px"}}},
     {"SystemSounds","systemSounds",{
         {"Volume","sysVolume",0,100,5,"%"},{"Pitch","sysPitch",.65,1.6,.05,"×"},
         {"Module on","sysOn",{"Click","Glass","Drop","Velvet","Pulse","Wood","Off"}},
@@ -5246,30 +5264,30 @@ function fx.installInterface()
         if t.Text~=s then t.Text=s end
     end
     local left,right=Enum.TextXAlignment.Left,Enum.TextXAlignment.Right
-    local bar,bs=plate("MondayWatermark",404,24,.5,.5,0)
-    local brand=passive(tile(bar,3,3,60,18,orange,.5))
-    local mark=caption(brand,"Monday",0,0,60,18,11)
+    local bar,bs=plate("MondayWatermark",opt.barWidth,24,.5,.5,0)
+    local brand=passive(tile(bar,3,3,65,18,orange,.5))
+    local logo=cs.monogram(brand,10,9,.53,cs.black)
+    local mark=caption(brand,"Monday",19,0,42,18,10)
     mark.Font=Enum.Font.GothamBold
-    local nick=caption(bar,me.Name,67,0,98,24,11)
-    local place=caption(bar,"#"..tostring(game.PlaceId),172,0,110,24,11)
-    local fps=caption(bar,"– FPS",289,0,54,24,11)
-    local ping=caption(bar,"– ms",349,0,51,24,11)
-    local dividers={}
-    for i,x in ipairs({168,285,346}) do
-        local line=passive(tile(bar,x,7,1,10,cs.dim))
+    local nick=caption(bar,me.Name,72,0,68,24,10)
+    local fps=caption(bar,"– FPS",145,0,45,24,10)
+    local ping=caption(bar,"– ms",192,0,40,24,10)
+    local function separator()
+        local line=passive(tile(bar,0,7,1,10,cs.dim))
         line.BackgroundTransparency=.64
-        dividers[i]=line
+        return line
     end
-    local keys,ks=plate("MondayHotkeys",178,30,.18,0,0)
-    local titleKey=caption(keys,"Hotkeys",12,1,92,28,13,left)
+    local div1,div2=separator(),separator()
+    local keys,ks=plate("MondayHotkeys",opt.keysWidth,30,.18,0,0)
+    local titleKey=caption(keys,"Hotkeys",8,1,62,28,12,left)
     titleKey.Font=Enum.Font.GothamBold
-    local count=caption(keys,"",104,1,62,28,11,right)
-    local line=passive(tile(keys,12,29,154,1,white))
+    local count=caption(keys,"",73,1,32,28,10,right)
+    local line=passive(tile(keys,8,29,opt.keysWidth-16,1,white))
     line.BackgroundTransparency=.8
-    local speed,ss=plate("MondaySpeed",136,36,.5,1,1)
+    local speed,ss=plate("MondaySpeed",opt.speedWidth,36,.5,1,1)
     local value=caption(speed,"0.0",32,0,49,36,16,right)
     value.Font=Enum.Font.GothamBold
-    caption(speed,"studs/s",86,1,46,36,11,left).TextColor3=white
+    local unit=caption(speed,"studs/s",86,1,43,36,11,left)
     local stripes,levels={},{}
     for i=1,3 do
         local h=5+i*4
@@ -5278,7 +5296,7 @@ function fx.installInterface()
         stripes[i]=stripe
     end
     local rows,allKeys={},{}
-    local lastHeight=0
+    local lastHeight,lastWidth,keyWidth=0,0,opt.keysWidth
     local short={LeftControl="LCtrl",RightControl="RCtrl",LeftShift="LShift",
         LeftAlt="LAlt",RightAlt="RAlt",Backspace="Bksp",CapsLock="Caps",Return="Enter"}
     local function showBinds(h,scale,accent)
@@ -5301,22 +5319,26 @@ function fx.installInterface()
         local first=page*capacity
         local visible=math.min(n-first,capacity)
         local height=n==0 and 30 or 36+visible*22
-        if lastHeight~=height then
-            if lastHeight==0 or fx.hudEditing then keys.Size=px(178,height)
-            else animate(keys,{Size=px(178,height)}) end
-            lastHeight=height
+        local widthChanged=lastWidth~=keyWidth or keys.Size.X.Offset~=keyWidth
+        if lastHeight~=height or widthChanged then
+            local target=px(keyWidth,height)
+            if lastHeight==0 or fx.hudEditing or widthChanged then keys.Size=target
+            else animate(keys,{Size=target}) end
+            lastHeight,lastWidth=height,keyWidth
         end
         line.Visible=n>0
         count.Visible=total>1
+        titleKey.Size=px(keyWidth-(total>1 and 47 or 16),28)
+        titleKey.TextSize=total>1 and keyWidth<108 and 11 or 12
         put(count,total>1 and (page+1).."/"..total or "")
         for i=1,math.max(visible,#rows) do
             local row=rows[i]
             local y=33+(i-1)*22
             if not row then
-                local badge=passive(tile(keys,116,y+2,51,18,accent))
+                local badge=passive(tile(keys,0,y+2,24,18,accent))
                 badge.BackgroundTransparency=.82
-                row={name=caption(keys,"",12,y,102,22,12,left),badge=badge,
-                    code=caption(badge,"",0,0,51,18,11)}
+                row={name=caption(keys,"",7,y,60,22,11,left),badge=badge,
+                    code=caption(badge,"",0,0,24,18,10)}
                 rows[i]=row
             end
             row.name.Visible=i<=visible
@@ -5327,14 +5349,21 @@ function fx.installInterface()
                 if row.key~=def[2] then
                     row.key=def[2]
                     row.name.TextTransparency=1
-                    row.name.Position=px(5,y)
+                    row.name.Position=px(1,y)
                     row.badge.BackgroundTransparency=1
-                    animate(row.name,{TextTransparency=0,Position=px(12,y)})
+                    animate(row.name,{TextTransparency=0,Position=px(7,y)})
                     animate(row.badge,{BackgroundTransparency=.82})
                 end
                 put(row.name,def[1])
                 put(row.code,"["..(short[code] or code).."]")
-                row.code.TextSize=#row.code.Text>7 and 9 or 11
+                local badgeWidth=math.clamp(#row.code.Text*5+5,23,math.min(52,keyWidth-58))
+                row.badge.Size=px(badgeWidth,18)
+                row.badge.Position=px(keyWidth-badgeWidth-6,y+2)
+                row.code.Size=row.badge.Size
+                row.code.TextSize=#row.code.Text>7 and 9 or 10
+                local room=keyWidth-badgeWidth-16
+                row.name.Size=px(room,22)
+                row.name.TextSize=room<62 and 10 or 11
                 row.name.TextColor3=cs.fg
                 row.badge.BackgroundColor3=accent
                 row.code.TextColor3=accent
@@ -5360,39 +5389,52 @@ function fx.installInterface()
         if s~=s or s==math.huge or s<.05 then return 0 end
         return s
     end
-    local queried=false
-    local function placeName()
-        local market=game:GetService("MarketplaceService")
-        return market:GetProductInfoAsync(game.PlaceId,Enum.InfoType.Asset).Name
-    end
     local function pingSeconds() return me:GetNetworkPing() end
+    -- Keep the requested scale while changing width. Shrink the whole
+    -- widget only if even the minimum width cannot fit on this screen.
+    local function fitWidth(w,requested,minimum,scale)
+        local actual=math.min(scale,(w-16)/minimum)
+        return math.min(requested,math.floor((w-16)/actual+.001)),actual
+    end
     local lastW,lastH,lastScale,lastTint,lastTheme,lastBar,lastKeys,lastSpeed,light
+    local oldBW,oldKW,oldSW
     local function layoutHud(w,h)
         local scale=opt.hudScale*.01
         local theme=cs.p
         local accent=opt.hudFollow and theme[4] or palette[opt.hudAccent] or orange
-        if w~=lastW or h~=lastH or scale~=lastScale or accent~=lastTint or lastTheme~=theme
-            or opt.barScale~=lastBar or opt.keysScale~=lastKeys or opt.speedScale~=lastSpeed then
-            lastW,lastH,lastScale,lastTint,lastTheme=w,h,scale,accent,theme
+        if w~=lastW or h~=lastH or scale~=lastScale or opt.barScale~=lastBar
+            or opt.keysScale~=lastKeys or opt.speedScale~=lastSpeed
+            or opt.barWidth~=oldBW or opt.keysWidth~=oldKW or opt.speedWidth~=oldSW then
+            lastW,lastH,lastScale=w,h,scale
             lastBar,lastKeys,lastSpeed=opt.barScale,opt.keysScale,opt.speedScale
-            local compact=w<465*scale
-            local width=compact and 304 or 404
-            bs.Scale=math.min(scale*lastBar*.01,(w-16)/width,(h-12)/24)
-            ks.Scale=math.min(scale*lastKeys*.01,(w-16)/178,(h-16)/58)
-            ss.Scale=math.min(scale*lastSpeed*.01,(w-16)/136,(h-16)/36)
+            oldBW,oldKW,oldSW=opt.barWidth,opt.keysWidth,opt.speedWidth
+            local width,sw
+            width,bs.Scale=fitWidth(w,oldBW,208,math.min(scale*lastBar*.01,(h-12)/24))
+            keyWidth,ks.Scale=fitWidth(w,oldKW,96,math.min(scale*lastKeys*.01,(h-16)/58))
+            sw,ss.Scale=fitWidth(w,oldSW,112,math.min(scale*lastSpeed*.01,(h-16)/36))
             bar.Size=px(width,24)
-            brand.Size=px(compact and 22 or 60,18)
-            mark.Size=brand.Size
-            put(mark,compact and "M" or "Monday")
-            nick.Position=px(compact and 28 or 67,0)
-            nick.Size=px(compact and 69 or 98,24)
-            place.Position=px(compact and 104 or 172,0)
-            place.Size=px(compact and 77 or 110,24)
-            fps.Position=px(width-115,0)
-            ping.Position=px(width-55,0)
-            dividers[1].Position=px(compact and 100 or 168,7)
-            dividers[2].Position=px(width-119,7)
-            dividers[3].Position=px(width-58,7)
+            local stats=math.clamp(math.floor((width-225)*.22),0,25)
+            local split=width-96-stats
+            local gap=width-47-math.floor(stats*.5)
+            nick.Size=px(split-75,24)
+            div1.Position=px(split,7)
+            div2.Position=px(gap,7)
+            fps.Position=px(split+2,0)
+            fps.Size=px(gap-split-4,24)
+            ping.Position=px(gap+1,0)
+            ping.Size=px(width-gap-6,24)
+            count.Position=px(keyWidth-39,1)
+            line.Size=px(keyWidth-16,1)
+            speed.Size=px(sw,36)
+            local endX=math.floor((sw+27)*.5)
+            value.Position=px(27,0)
+            value.Size=px(endX-27,36)
+            unit.Position=px(endX+4,0)
+            unit.Size=px(sw-endX-6,36)
+            unit.TextSize=sw<124 and 10 or 11
+        end
+        if accent~=lastTint or lastTheme~=theme then
+            lastTint,lastTheme=accent,theme
             light=accent:Lerp(cs.fg,.23)
             for _,obj in ipairs({bar,keys,speed}) do
                 local edge=edges[obj]
@@ -5402,6 +5444,7 @@ function fx.installInterface()
             animate(brand,{BackgroundColor3=accent})
             local bright=.21*accent.R+.72*accent.G+.07*accent.B
             mark.TextColor3=bright>.48 and cs.black or cs.fg
+            for _,segment in ipairs(logo) do segment.BackgroundColor3=mark.TextColor3 end
             for _,obj in ipairs({fps,ping,titleKey,count}) do animate(obj,{TextColor3=light}) end
             for _,stripe in ipairs(stripes) do animate(stripe,{BackgroundColor3=accent}) end
         end
@@ -5409,12 +5452,19 @@ function fx.installInterface()
     end
     -- Only the editor has input surfaces. The three HUD panels stay passive.
     local items={
-        {id="bar",label="Watermark",setting="barScale",obj=bar,scale=bs},
-        {id="keys",label="Hotkeys",setting="keysScale",obj=keys,scale=ks},
-        {id="speed",label="Speed",setting="speedScale",obj=speed,scale=ss}
+        {id="bar",label="Watermark",setting="barScale",width="barWidth",obj=bar,scale=bs},
+        {id="keys",label="Hotkeys",setting="keysScale",width="keysWidth",obj=keys,scale=ks},
+        {id="speed",label="Speed",setting="speedScale",width="speedWidth",obj=speed,scale=ss}
     }
+    local rules={}
+    for _,entry in ipairs(pages) do
+        if entry[2]=="interface" then
+            for _,r in ipairs(entry[3]) do rules[r[2]]=r end
+            break
+        end
+    end
     local held
-    local tools=tile(cfg.controls,0,0,300,87,ink,.18)
+    local tools=tile(cfg.controls,0,0,300,122,ink,.14)
     tools.Name="MondayHudTools"
     tools.Visible=false
     tools.AnchorPoint=Vector2.new(.5,1)
@@ -5436,23 +5486,34 @@ function fx.installInterface()
     cs.tint(done,"BackgroundColor3",4)
     done.TextColor3=cs.black
     cs.tint(which,"TextColor3",4)
-    local resize=text(tools,"",7,42,286,40,12,true)
-    resize.Name="HudResize"
-    local rail=tile(resize,12,18,203,4,rgb(79,82,91))
-    local fill=cs.tint(tile(rail,0,0,0,4,orange),"BackgroundColor3",4)
-    local thumb=cs.tint(tile(rail,0,0,14,14,orange),"BackgroundColor3",4)
-    thumb.AnchorPoint=Vector2.new(.5,.5)
-    local percent=caption(resize,"",224,0,55,40,12,right)
+    local function editorSlider(id,label,y)
+        local btn=text(tools,"",7,y,286,39,12,true)
+        btn.Name=id
+        local rail=tile(btn,56,18,164,4,rgb(79,82,91))
+        local fill=cs.tint(tile(rail,0,0,0,4,orange),"BackgroundColor3",4)
+        local thumb=cs.tint(tile(rail,0,0,14,14,orange),"BackgroundColor3",4)
+        thumb.AnchorPoint=Vector2.new(.5,.5)
+        caption(btn,label,4,0,46,39,11,left)
+        local readout=caption(btn,"",228,0,53,39,11,right)
+        return {btn=btn,rail=rail,fill=fill,thumb=thumb,label=readout}
+    end
+    local sizeSlider=editorSlider("HudResize","Scale",41)
+    local widthSlider=editorSlider("HudWidth","Width",80)
+    local function display(slider,key)
+        local rule=rules[key]
+        local value=opt[key]
+        local f=(value-rule[3])/(rule[4]-rule[3])
+        put(slider.label,value..rule[6])
+        slider.thumb.Position=UDim2.fromScale(f,.5)
+        slider.fill.Size=UDim2.fromScale(f,1)
+    end
     local chosen=1
     local function selectItem(index)
         chosen=index
         local item=items[index]
-        local s=opt[item.setting]
         which.Text=item.label.."  ›"
-        put(percent,s.."%")
-        local fraction=(s-55)/120
-        thumb.Position=UDim2.fromScale(fraction,.5)
-        fill.Size=UDim2.fromScale(fraction,1)
+        display(sizeSlider,item.setting)
+        display(widthSlider,item.width)
         for i,v in ipairs(items) do
             v.edge.Color=i==index and cs.p[4] or cs.dim
             v.edge.Thickness=i==index and 2 or 1
@@ -5463,17 +5524,22 @@ function fx.installInterface()
         if not held then selectItem(chosen%#items+1) cs.cue("sysControl") end
     end)
     local function adjust(i)
+        local rail=held.slider.rail
         local x=math.clamp((i.Position.X-rail.AbsolutePosition.X)/math.max(1,rail.AbsoluteSize.X),0,1)
-        opt[items[chosen].setting]=55+5*math.floor(x*24+.5)
+        local rule=rules[held.field]
+        opt[held.field]=rule[3]+rule[5]*math.floor(x*(rule[4]-rule[3])/rule[5]+.5)
         selectItem(chosen)
         saveProfile(true)
     end
-    on(resize.InputBegan,function(i)
-        if not fx.hudEditing or held then return end
-        if i.UserInputType~=Enum.UserInputType.Touch and i.UserInputType~=Enum.UserInputType.MouseButton1 then return end
-        held={item=items[chosen],input=i,sizing=true}
-        adjust(i)
-    end)
+    for _,slider in ipairs({sizeSlider,widthSlider}) do
+        on(slider.btn.InputBegan,function(i)
+            if not fx.hudEditing or held then return end
+            if i.UserInputType~=Enum.UserInputType.Touch and i.UserInputType~=Enum.UserInputType.MouseButton1 then return end
+            local item=items[chosen]
+            held={item=item,input=i,sizing=true,slider=slider,field=slider==widthSlider and item.width or item.setting}
+            adjust(i)
+        end)
+    end
     local function position(item)
         local obj=item.obj
         local screen=gui.AbsoluteSize
@@ -5548,11 +5614,12 @@ function fx.installInterface()
         stopDrag()
         for _,item in ipairs(items) do
             opt[item.setting]=100
+            opt[item.width]=fx.defaults[item.width]
             opt[item.x],opt[item.y]=-1,-1
             position(item)
         end
         opt.hudScale=100
-        for _,k in ipairs({"hudScale","barScale","keysScale","speedScale"}) do if refreshers[k] then refreshers[k]() end end
+        for _,k in ipairs({"hudScale","barScale","keysScale","speedScale","barWidth","keysWidth","speedWidth"}) do if refreshers[k] then refreshers[k]() end end
         selectItem(chosen)
         cs.cue("sysControl")
         saveProfile()
@@ -5561,7 +5628,10 @@ function fx.installInterface()
         if not fx.hudEditing then return end
         stopDrag()
         fx.hudEditing=false
-        for _,item in ipairs(items) do refreshers[item.setting]() end
+        for _,item in ipairs(items) do
+            refreshers[item.setting]()
+            refreshers[item.width]()
+        end
         tools.Visible=false
         done.Modal=false
         for _,item in ipairs(items) do
@@ -5625,13 +5695,6 @@ function fx.installInterface()
         local accent=layoutHud(size.X,size.Y)
         reveal(bar,edit or (opt.watermark and not editing))
         if bar.Visible then
-            if not queried then
-                queried=true
-                task.spawn(function()
-                    local ok,name=pcall(placeName)
-                    if not dead and ok and type(name)=="string" and name~="" then put(place,name) end
-                end)
-            end
             if elapsed>=.5 then
                 metric(fps,math.floor(frames/elapsed+.5).." FPS")
                 elapsed,frames=0,0
@@ -5658,7 +5721,7 @@ function fx.installInterface()
                 end
             end
         end
-        if edit then zoom.Scale=math.min(1,(size.X-12)/300) end
+        if edit then zoom.Scale=math.min(1,(size.X-12)/300,(size.Y-16)/122) end
         for _,item in ipairs(items) do if item.obj.Visible then position(item) end end
     end)
 end

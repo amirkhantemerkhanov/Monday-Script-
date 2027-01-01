@@ -1,4 +1,4 @@
--- Monday HvH 3.6 | client Luau
+-- Monday HvH 3.7 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -354,6 +354,9 @@ local function toggle(key)
     saveProfile()
 end
 local fx={defaults={}}
+-- Screen-relative positions in ten-thousandths. -1 keeps the original anchor.
+fx.hudCoords={"hud_barX","hud_barY","hud_keysX","hud_keysY","hud_speedX","hud_speedY"}
+for _,k in ipairs(fx.hudCoords) do opt[k]=-1 end
 for k,v in pairs(opt) do fx.defaults[k]=v end
 local menu=home
 local current=home
@@ -645,6 +648,10 @@ local function installProfile()
                 end
             end
         end
+        for _,k in ipairs(fx.hudCoords) do
+            local v=saved[k]
+            if finite(v) and v>=-1 and v<=10000 and v%1==0 then opt[k]=v end
+        end
         if finite(data.x) and finite(data.y) then
             buttonX,buttonY=math.clamp(data.x,0,1),math.clamp(data.y,0,1)
         end
@@ -679,7 +686,7 @@ local function installProfile()
         local nextSlot=slot==1 and 2 or 1
         local ok=pcall(function()
             local payload={schema=1,colorRevision=1,rev=rev+1,options=opt,binds=binds,tab=menu==style and "Style" or menu==more and "More" or menu==effects and "FX" or menu==visuals and "Visuals" or "Play",
-                page=current~=menu and title.Text or "",open=editing or panel.Visible,x=buttonX,y=buttonY}
+                page=current~=menu and title.Text or "",open=editing or fx.hudEditing or panel.Visible,x=buttonX,y=buttonY}
             writefile(prefix..nextSlot..".json",json:JSONEncode(payload))
             local check=readSlot(nextSlot)
             assert(check and check.rev==payload.rev)
@@ -812,6 +819,14 @@ for i,def in ipairs(pages) do
     gear.TextColor3=muted
     local page=group()
     local y=0
+    if def[2]=="interface" then
+        local btn=text(page,"Edit HUD",0,y,234,38,14,true)
+        btn.BackgroundTransparency=0
+        btn.BackgroundColor3=gold
+        btn.TextColor3=ink
+        fx.editHud=btn
+        y=y+44
+    end
     if def[2]=="skin" then
         local card=tile(page,0,0,234,132,ink,.18)
         gradient(card,rgb(47,34,25),rgb(24,20,19))
@@ -877,6 +892,7 @@ end
 do
     local json=game:GetService("HttpService")
     local rules,modules={},{}
+    for _,k in ipairs(fx.hudCoords) do rules[k]={"",k,-1,10000,1} end
     for _,def in ipairs(pages) do
         modules[def[2]]=true
         for _,r in ipairs(def[3]) do rules[r[2]]=r end
@@ -1138,7 +1154,7 @@ do
     local function key() return pages[selected][2] end
     local function layoutBind(k)
         local b,btn=binds[k],buttons[k]
-        btn.Visible=b~=nil and (not cfg.pc or editing==true)
+        btn.Visible=b~=nil and not fx.hudEditing and (not cfg.pc or editing==true)
         if not b then return end
         local s=gui.AbsoluteSize
         local w,h=b.size,math.floor(b.size*.44+.5)
@@ -1269,7 +1285,7 @@ do
         end
         local function syncPointer()
             if stopped then return end
-            if not panel.Visible and not dock.Visible then
+            if not panel.Visible and not dock.Visible and not fx.hudEditing then
                 if controls.Parent or controls.Enabled then releaseControls() end
                 return
             end
@@ -1283,6 +1299,7 @@ do
             done.Modal=dock.Visible
             input.MouseIconEnabled=true
         end
+        fx.syncPointer=syncPointer
         on(panel:GetPropertyChangedSignal("Visible"),syncPointer)
         on(dock:GetPropertyChangedSignal("Visible"),syncPointer)
         on(input.WindowFocusReleased,function() focused=false end)
@@ -1367,6 +1384,10 @@ do
             field:ReleaseFocus(false)
         end
         -- Roblox may already have marked Shift as processed for mouse lock.
+        if fx.hudEditing then
+            if code=="RightShift" then fx.endHud(false) end
+            return
+        end
         if code=="RightShift" then
             if editing then leaveEditor(false) else openMenu(not panel.Visible) end
             return
@@ -4976,29 +4997,31 @@ function fx.installInterface()
         stripe.Rotation=17
         stripes[i]=stripe
     end
-    local rows,activeKeys={},{}
+    local empty=caption(keys,"No binds",12,33,154,22,12,left)
+    empty.TextColor3=muted
+    local rows,allKeys={},{}
     local short={LeftControl="LCtrl",RightControl="RCtrl",LeftShift="LShift",
         LeftAlt="LAlt",RightAlt="RAlt",Backspace="Bksp",CapsLock="Caps",Return="Enter"}
     local function showBinds(h,scale,accent)
-        local n=0
+        local n,enabled=0,0
         for _,def in ipairs(pages) do
             local b=binds[def[2]]
-            if b and opt[def[2]] and (b.code or not cfg.pc) then
+            if b then
                 n=n+1
-                activeKeys[n]=def
+                allKeys[n]=def
+                if opt[def[2]] then enabled=enabled+1 end
             end
         end
-        keys.Visible=n>0
-        if n==0 then return end
+        keys.Visible=true
+        empty.Visible=n==0
         local capacity=math.max(1,math.floor((h*(cfg.pc and .66 or .46)/scale-36)/22))
-        local total=math.ceil(n/capacity)
-        local page=math.floor(os.clock()/4)%total
+        local total=math.max(1,math.ceil(n/capacity))
+        local page=fx.hudEditing and 0 or math.floor(os.clock()/4)%total
         local first=page*capacity
         local visible=math.min(n-first,capacity)
-        local height=36+visible*22
+        local height=36+math.max(1,math.min(n,capacity))*22
         keys.Size=px(178,height)
-        keys.Position=px(12,math.floor(math.max(40,(h-height*scale)*.46)))
-        put(count,total==1 and tostring(n) or string.format("%d  ·  %d/%d",n,page+1,total))
+        put(count,total==1 and (enabled.."/"..n) or string.format("%d · %d/%d",enabled,page+1,total))
         for i=1,math.max(visible,#rows) do
             local row=rows[i]
             if not row then
@@ -5012,13 +5035,16 @@ function fx.installInterface()
             row.name.Visible=i<=visible
             row.badge.Visible=i<=visible
             if i<=visible then
-                local def=activeKeys[first+i]
-                local code=binds[def[2]].code or "Touch"
+                local def=allKeys[first+i]
+                local active=opt[def[2]]
+                local code=binds[def[2]].code or (cfg.pc and "—" or "Touch")
                 put(row.name,def[1])
                 put(row.code,short[code] or code)
                 row.code.TextSize=#row.code.Text>6 and 9 or 11
-                row.badge.BackgroundColor3=accent
-                row.code.TextColor3=accent
+                row.name.TextColor3=active and white or rgb(185,174,165)
+                row.badge.BackgroundColor3=active and accent or white
+                row.badge.BackgroundTransparency=active and .78 or .93
+                row.code.TextColor3=active and accent or rgb(185,174,165)
             end
         end
     end
@@ -5050,7 +5076,6 @@ function fx.installInterface()
             ks.Scale=math.min(scale,w/455,h/325)
             ss.Scale=math.min(scale,w/370,h/325)
             bar.Size=px(width,28)
-            bar.Position=UDim2.new(.5,0,0,4)
             brand.Size=px(compact and 26 or 72,20)
             mark.Size=brand.Size
             put(mark,compact and "M" or "Monday")
@@ -5063,7 +5088,6 @@ function fx.installInterface()
             dividers[1].Position=px(compact and 128 or 216,8)
             dividers[2].Position=px(width-142,8)
             dividers[3].Position=px(width-70,8)
-            speed.Position=UDim2.new(1,-14,1,cfg.pc and -14 or -24)
             brand.BackgroundColor3=accent
             local bright=.21*accent.R+.72*accent.G+.07*accent.B
             mark.TextColor3=bright>.48 and ink or white
@@ -5076,12 +5100,140 @@ function fx.installInterface()
         end
         return light
     end
+    -- Only the editor has input surfaces. The three HUD panels stay passive.
+    local items={
+        {id="bar",obj=bar,scale=bs},
+        {id="keys",obj=keys,scale=ks},
+        {id="speed",obj=speed,scale=ss}
+    }
+    local held
+    local tools=tile(cfg.controls,0,0,210,46,ink,.5)
+    tools.Name="MondayHudTools"
+    tools.Visible=false
+    tools.AnchorPoint=Vector2.new(.5,1)
+    tools.Position=UDim2.new(.5,0,1,-8)
+    tools.ZIndex=15
+    local zoom=make("UIScale",tools,{Scale=1})
+    local function button(label,x,w,color)
+        local b=text(tools,label,x,5,w,36,13,true)
+        b.BackgroundTransparency=0
+        b.BackgroundColor3=color
+        return b
+    end
+    local side=button("↕",5,36,slate)
+    local reset=button("Reset",46,76,slate)
+    local done=button("Done",127,78,gold)
+    done.TextColor3=ink
+    local function position(item)
+        local obj=item.obj
+        local screen=gui.AbsoluteSize
+        local w,h=screen.X,screen.Y
+        local sw,sh=obj.Size.X.Offset*item.scale.Scale,obj.Size.Y.Offset*item.scale.Scale
+        local dx,dy=math.max(0,w-sw-8),math.max(0,h-sh-8)
+        local u,v=opt[item.x],opt[item.y]
+        if u<0 or v<0 then
+            if obj==bar then u,v=.5,0
+            elseif obj==keys then u,v=8/math.max(1,dx),.46
+            else u,v=1-10/math.max(1,dx),1-(cfg.pc and 10 or 20)/math.max(1,dy) end
+        else
+            u,v=u/10000,v/10000
+        end
+        local x,y=4+dx*math.clamp(u,0,1),4+dy*math.clamp(v,0,1)
+        obj.Position=px(x+sw*obj.AnchorPoint.X,y+sh*obj.AnchorPoint.Y)
+        item.left,item.top,item.dx,item.dy=x,y,dx,dy
+        if fx.hudEditing then
+            local hit=item.hit
+            hit.Size=px(sw,sh)
+            hit.Position=px(x,y)
+            hit.Visible=true
+        end
+    end
+    local function stopDrag()
+        if not held then return end
+        held.item.edge.Color=gold
+        held=nil
+        saveProfile()
+    end
+    for _,item in ipairs(items) do
+        item.x,item.y="hud_"..item.id.."X","hud_"..item.id.."Y"
+        local hit=tile(cfg.controls,0,0,1,1,gold,.3)
+        hit.Name="Move_"..item.id
+        hit.ZIndex=12
+        hit.Active=true
+        hit.Visible=false
+        hit.BackgroundTransparency=.95
+        item.hit=hit
+        item.edge=make("UIStroke",hit,{Color=gold,Thickness=1.5})
+        on(hit.InputBegan,function(i)
+            if not fx.hudEditing or held or not item.left then return end
+            if i.UserInputType~=Enum.UserInputType.Touch and i.UserInputType~=Enum.UserInputType.MouseButton1 then return end
+            held={item=item,input=i,x=i.Position.X,y=i.Position.Y,left=item.left,top=item.top}
+            item.edge.Color=white
+        end)
+    end
+    on(input.InputChanged,function(i)
+        if not held then return end
+        if held.input~=i and not (held.input.UserInputType==Enum.UserInputType.MouseButton1
+            and i.UserInputType==Enum.UserInputType.MouseMovement) then return end
+        local item=held.item
+        local x=held.left+i.Position.X-held.x-4
+        local y=held.top+i.Position.Y-held.y-4
+        opt[item.x]=math.floor(math.clamp(x/math.max(1,item.dx),0,1)*10000+.5)
+        opt[item.y]=math.floor(math.clamp(y/math.max(1,item.dy),0,1)*10000+.5)
+        position(item)
+        saveProfile(true)
+    end)
+    on(input.InputEnded,function(i) if held and held.input==i then stopDrag() end end)
+    on(input.WindowFocusReleased,stopDrag)
+    on(gui:GetPropertyChangedSignal("AbsoluteSize"),stopDrag)
+    on(side.Activated,function()
+        local y=1-tools.AnchorPoint.Y
+        tools.AnchorPoint=Vector2.new(.5,y)
+        tools.Position=UDim2.new(.5,0,y,y==1 and -8 or 8)
+    end)
+    on(reset.Activated,function()
+        stopDrag()
+        for _,item in ipairs(items) do
+            opt[item.x],opt[item.y]=-1,-1
+            position(item)
+        end
+        saveProfile()
+    end)
+    function fx.endHud(reopen)
+        if not fx.hudEditing then return end
+        stopDrag()
+        fx.hudEditing=false
+        tools.Visible=false
+        done.Modal=false
+        for _,item in ipairs(items) do
+            item.hit.Visible=false
+            item.obj.Parent=gui
+            item.obj.Visible=false
+        end
+        fab.Visible=not cfg.pc
+        openMenu(reopen)
+        fx.bindRefresh()
+        if fx.syncPointer then fx.syncPointer() end
+    end
+    on(done.Activated,function() fx.endHud(true) end)
+    on(fx.editHud.Activated,function()
+        endSlide()
+        fx.hudEditing=true
+        tools.Visible=true
+        done.Modal=cfg.pc
+        fab.Visible=false
+        for _,item in ipairs(items) do item.obj.Parent=cfg.controls end
+        panel.Visible=false
+        fx.bindRefresh()
+        if fx.syncPointer then fx.syncPointer() end
+    end)
     local ticks,frames,elapsed,delay=0,0,0,1
     local running=false
     on(run.RenderStepped,function(dt)
         if dead then return end
         local size=gui.AbsoluteSize
-        if not opt.interface or editing or size.X<80 or size.Y<80 then
+        local edit=fx.hudEditing
+        if (not opt.interface and not edit) or size.X<80 or size.Y<80 then
             if running then
                 bar.Visible,keys.Visible,speed.Visible=false,false,false
                 ticks,frames,elapsed,delay=0,0,0,1
@@ -5090,19 +5242,19 @@ function fx.installInterface()
             return
         end
         ticks=ticks+dt
-        if opt.watermark then
+        if opt.watermark or edit then
             frames=frames+1
             elapsed=elapsed+dt
             delay=delay+dt
         else
             frames,elapsed,delay=0,0,1
         end
-        if running and ticks<.1 then return end
+        if running and ticks<.1 and not edit and not editing then return end
         ticks=ticks%.1
         running=true
         local accent=layoutHud(size.X,size.Y)
-        bar.Visible=opt.watermark
-        if opt.watermark then
+        bar.Visible=edit or (opt.watermark and not editing)
+        if bar.Visible then
             if not queried then
                 queried=true
                 task.spawn(function()
@@ -5121,9 +5273,9 @@ function fx.installInterface()
                 put(ping,valid and (math.floor(s*1000+.5).." ms") or "– ms")
             end
         end
-        if opt.hotkeys then showBinds(size.Y,ks.Scale,accent) else keys.Visible=false end
-        speed.Visible=opt.hudSpeed
-        if opt.hudSpeed then
+        if opt.hotkeys or edit then showBinds(size.Y,ks.Scale,accent) else keys.Visible=false end
+        speed.Visible=edit or (opt.hudSpeed and not editing)
+        if speed.Visible then
             local s=measure()
             local number=s>=999.95 and string.format("%.0f",s) or string.format("%.1f",s)
             value.TextSize=#number>4 and 13 or 16
@@ -5132,6 +5284,8 @@ function fx.installInterface()
                 stripe.BackgroundTransparency=s>=math.max(.05,(i-1)*8) and .02 or .72
             end
         end
+        if edit then zoom.Scale=math.min(1,(size.X-12)/210) end
+        for _,item in ipairs(items) do if item.obj.Visible then position(item) end end
     end)
 end
 fx.installInterface()

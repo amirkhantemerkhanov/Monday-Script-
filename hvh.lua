@@ -1,4 +1,4 @@
--- Monday HvH 4.6 | client Luau
+-- Monday HvH 4.7 | client Luau
 -- Gun.fireShot passes CameraCFrame, Direction and ShotId to Bullet.Fire.
 -- FpsController updates workspace.ViewModel at Camera + 1.
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -1345,10 +1345,16 @@ for i,def in ipairs(pages) do
         y=y+67
     end
     if def[2]=="trigger" then
-        local note=text(page,"FOV / target  ·  Silent Aim",0,y,234,22,12)
+        local note=text(page,"FOV  ·  Silent Aim",0,y,234,22,12)
         note.TextXAlignment=Enum.TextXAlignment.Center
         note.TextColor3=cs.dim
-        y=y+25
+        fx.triggerNote=text(page,"Ожидание",0,y+23,234,20,12)
+        fx.triggerCounts=text(page,"Запросы 0   ·   Выстрелы 0",0,y+44,234,20,12)
+        fx.triggerNote.TextXAlignment=Enum.TextXAlignment.Center
+        fx.triggerCounts.TextXAlignment=Enum.TextXAlignment.Center
+        cs.tint(fx.triggerNote,"TextColor3",4)
+        fx.triggerCounts.TextColor3=cs.dim
+        y=y+67
     end
     if def[2]=="hats" then
         local note=text(page,"Self view requires Third Person",0,y,234,22,12)
@@ -2032,11 +2038,17 @@ local function intersects(head,origin,forward,factor)
 end
 local function choose(cam,char,allowAim,trigger)
     local ray=filter(char)
-    local center=cam.ViewportSize*.5
-    local origin=cam.CFrame.Position
+    -- CodeCrosshair can be offset on mobile. Project into the same screen
+    -- coordinates as the rendered circle, including the full-screen inset.
+    local pos=ringPosition()
+    local size,base=gui.AbsoluteSize,origin.AbsolutePosition
+    local cx=base.X+pos.X.Scale*size.X+pos.X.Offset
+    local cy=base.Y+pos.Y.Scale*size.Y+pos.Y.Offset
+    local eye=cam.CFrame.Position
     local best,chosen=math.huge,nil
     local head=trigger and char:FindFirstChild("Head")
-    if trigger and (not head or not head:IsA("BasePart")) then return end
+    if trigger and (not head or not head:IsA("BasePart")) then return nil,"Нет персонажа" end
+    local blocked,far=false,false
     local function check(model,isPlayer)
         if not model or model==char or not model:IsDescendantOf(workspace) then return end
         local hum=model:FindFirstChildOfClass("Humanoid")
@@ -2044,47 +2056,59 @@ local function choose(cam,char,allowAim,trigger)
         local function candidate(name,box)
             local part=model:FindFirstChild(name)
             if not part or not part:IsA("BasePart") then return end
-            local delta=part.Position-origin
-            if delta.Magnitude<.01 or delta.Magnitude>800 then return end
-            if trigger and ((part.Position-head.Position).Magnitude>opt.triggerRange or part.Transparency>=1
-                or part.LocalTransparencyModifier>=1) then return end
-            local p,visible=cam:WorldToViewportPoint(part.Position)
-            if not visible or p.Z<=0 then return end
-            local d=(Vector2.new(p.X,p.Y)-center).Magnitude
-            if d>=best then return end
+            local delta=part.Position-eye
+            if delta.Magnitude<.01 then return end
+            if trigger and (part.Transparency>=1 or part.LocalTransparencyModifier>=1) then return end
+            local p=cam:WorldToScreenPoint(part.Position)
+            if p.Z<=0 or p.X<base.X or p.Y<base.Y or p.X>base.X+size.X or p.Y>base.Y+size.Y then return end
+            local dx,dy=p.X-cx,p.Y-cy
+            local d=dx*dx+dy*dy
             if box then
-                if not intersects(part,origin,cam.CFrame.LookVector,opt.expand) then return end
-            elseif d>opt.radius then return end
-            local hit=workspace:Raycast(origin,delta,ray)
-            if hit and not hit.Instance:IsDescendantOf(model) then return end
+                if not intersects(part,eye,cam.CFrame.LookVector,opt.expand) then return end
+            elseif d>opt.radius*opt.radius then return end
+            if trigger then
+                if (part.Position-head.Position).Magnitude>opt.triggerRange then far=true return end
+            elseif delta.Magnitude>800 then return end
+            if d>=best then return true end
+            local hit=workspace:Raycast(eye,delta,ray)
+            if hit and not hit.Instance:IsDescendantOf(model) then blocked=true return end
             if trigger then
                 local obstacle=workspace:Raycast(head.Position,part.Position-head.Position,ray)
-                if obstacle and not obstacle.Instance:IsDescendantOf(model) then return end
+                if obstacle and not obstacle.Instance:IsDescendantOf(model) then blocked=true return end
             end
             best,chosen=d,part
+            return true
         end
         if isPlayer and opt.box and not trigger then candidate("Head",true) end
-        if allowAim then candidate(opt.part,false) end
+        if allowAim then
+            local torso=model:FindFirstChild("Torso") and "Torso" or "UpperTorso"
+            local primary=opt.part=="Torso" and torso or opt.part
+            if not candidate(primary,false) and trigger then
+                candidate(primary=="Head" and torso or "Head",false)
+            end
+        end
     end
     for _,pl in ipairs(players:GetPlayers()) do
-        if pl~=me and not (opt.teams and me.Team and not me.Neutral and not pl.Neutral and me.Team==pl.Team) then
+        local team=pl.Team
+        -- This place uses Play and Lobby as match states, including in FFA.
+        local shared=opt.teams and team and team==me.Team and not me.Neutral and not pl.Neutral
+        if pl~=me and not (trigger and team and team.Name=="Lobby")
+            and (not shared or (trigger and team.Name=="Play")) then
             check(pl.Character,true)
         end
     end
     local includeBots=trigger and opt.triggerBots or not trigger and opt.bots
     local bots=allowAim and includeBots and workspace:FindFirstChild(cfg.bots)
     if bots then for _,bot in ipairs(bots:GetChildren()) do check(bot,false) end end
-    return chosen
+    return chosen,blocked and "Цель за стеной" or far and "Вне дальности" or "Нет цели в FOV"
 end
 local state,dead
 local function active(cam,char)
     if not cam or not char or cam.CameraType==Enum.CameraType.Scriptable then return false end
     local hum=char:FindFirstChildOfClass("Humanoid")
     if not hum or hum.Health<=0 or (cam.CameraSubject~=hum and cam.CameraSubject~=char and not (cam.CameraSubject and cam.CameraSubject:IsDescendantOf(char))) then return false end
-    if cfg.noGameImports then
-        local mode=me:GetAttribute("UIState")
-        if mode~=nil then return mode=="Match" end
-    end
+    local mode=me:GetAttribute("UIState")
+    if mode~=nil then return mode=="Match" end
     if state then return state.Is("Match") end
     return me.CameraMode==Enum.CameraMode.LockFirstPerson
 end
@@ -2775,51 +2799,87 @@ cs.prepareTone=function()
     soundFor(opt.tone)
 end
 if opt.tone=="Один свинья" then cs.prepareTone() end
--- TriggerBot uses only the local action shared by the place's input and gun scripts.
+-- TriggerBot uses the equipped gun's local press/release actions.
 do
     local system=game:GetService("GuiService")
     local storage=game:GetService("ReplicatedStorage")
     local focused,prior,owner,weapon=true,nil,nil,nil
-    local since,nextShot,nextScan=0,0,0
-    local function reset()
+    local since,nextShot=0,0
+    local held,attempts,confirmed=nil,0,0
+    local function status(s)
+        if s and fx.triggerNote.Text~=s then fx.triggerNote.Text=s end
+    end
+    local function counts()
+        fx.triggerCounts.Text=string.format("Запросы %d   ·   Выстрелы %d",attempts,confirmed)
+    end
+    local function release()
+        local fire=held
+        held=nil
+        if fire and fire.Parent then fire:Fire(Enum.UserInputState.End) end
+    end
+    local function reset(reason)
+        release()
         prior,owner,weapon=nil,nil,nil
         fx.triggerShot=nil
+        status(reason)
     end
-    cs.stopTrigger=reset
+    cs.stopTrigger=function() reset() nextShot=0 end
+    fx.releaseTrigger=release
+    fx.confirmTrigger=function(char)
+        local stamp=fx.triggerShot
+        if not stamp or stamp.tool.Parent~=char or os.clock()-stamp.at>.18 then return end
+        if not stamp.confirmed then
+            stamp.confirmed=true
+            confirmed=confirmed+1
+            counts()
+            status("Оружие сработало")
+        end
+    end
+    local function action(events,name)
+        local e=events and events:FindFirstChild(name)
+        if e and e:IsA("BindableEvent") then return e end
+    end
     on(input.WindowFocusReleased,function() focused=false reset() end)
     on(input.WindowFocused,function() focused=true end)
     on(run.RenderStepped,function()
+        -- A complete input frame separates Begin and End. Never leave a press
+        -- latched when a menu opens, the tool changes or the client unloads.
+        release()
         if dead or not opt.trigger or not focused or panel.Visible or editing or fx.hudEditing
             or system.MenuIsOpen or input:GetFocusedTextBox()
-            or (input.MouseEnabled and input:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)) then
+            or (cfg.pc and input:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)) then
             if prior or fx.triggerShot then reset() end
             return
         end
         local now=os.clock()
-        if now<nextScan then return end
-        nextScan=now+1/60
         local char,cam=me.Character,workspace.CurrentCamera
-        if not active(cam,char) or char:GetAttribute("IsReloading") or char:GetAttribute("IsInspecting") then
-            reset() return
-        end
+        if not active(cam,char) then reset("Вне матча") return end
+        if char:GetAttribute("IsReloading") then reset("Перезарядка") return end
+        if char:GetAttribute("IsInspecting") then reset("Осмотр оружия") return end
         local tool=char:FindFirstChildOfClass("Tool")
-        if not tool or not tool.Enabled or tool:HasTag("Knife") or not tool:FindFirstChild("Muz") then reset() return end
+        if not tool or tool:HasTag("Knife") or not (tool:HasTag("Gun") or tool:FindFirstChild("Muz")) then
+            reset("Нет оружия") return
+        end
         local manager=storage:FindFirstChild(cfg.signals)
         local events=manager and manager:FindFirstChild("SignalEvents")
-        local fire=events and events:FindFirstChild("FireWeapon")
-        if not fire or not fire:IsA("BindableEvent") then reset() return end
-        local part=choose(cam,char,true,true)
-        if not part then reset() return end
-        if part~=prior or owner~=char or weapon~=tool then
-            prior,owner,weapon,since=part,char,tool,now
+        -- The spelling Moblie matches the place's SignalManager.
+        local fire=not cfg.pc and action(events,"FireWeaponMoblie") or action(events,"FireWeapon")
+        if not fire then reset("Нет команды стрельбы") return end
+        local part,reason=choose(cam,char,true,true)
+        if not part then reset(reason) return end
+        if part.Parent~=prior or owner~=char or weapon~=tool then
+            prior,owner,weapon,since=part.Parent,char,tool,now
         end
-        if now<nextShot or now-since<opt.triggerDelay*.001 then return end
-        -- No queued callbacks. Re-test even if the target moved during the delay.
-        if tool.Parent~=char or part~=choose(cam,char,true,true) then reset() return end
+        if now<nextShot then return end
+        if now-since<opt.triggerDelay*.001 then status("Цель в FOV") return end
+        if tool.Parent~=char or cam~=workspace.CurrentCamera then reset() return end
         nextShot=now+opt.triggerInterval*.001
+        attempts=attempts+1
+        counts()
+        status("Ожидание выстрела")
         fx.triggerShot={part=part,tool=tool,at=now}
+        held=fire
         fire:Fire(Enum.UserInputState.Begin)
-        fire:Fire(Enum.UserInputState.End)
     end)
 end
 local pending,fireConn
@@ -2837,17 +2897,18 @@ local function bindCharacter(char)
         if dead or char~=me.Character then return end
         if opt.fakeLag then shotBreak() end
         if not char:GetAttribute("IsFiring") then pending=nil return end
+        fx.confirmTrigger(char)
         if fx.noteFire then fx.noteFire() end
         if not (opt.aim or opt.box or opt.tracers) then return end
         local cam=workspace.CurrentCamera
         if not active(cam,char) then return end
         local tool=char:FindFirstChildOfClass("Tool")
-        if not tool or not tool:FindFirstChild("Muz") then return end
+        if not tool or not (tool:HasTag("Gun") or tool:FindFirstChild("Muz")) then return end
         if opt.tracers and fx.traceShot then fx.traceShot(tool) end
         if not (opt.aim or opt.box) then return end
         local allow=opt.aim and math.random(100)<=opt.chance
         local stamp=fx.triggerShot
-        local auto=stamp and stamp.tool==tool and os.clock()-stamp.at<.10
+        local auto=stamp and stamp.confirmed and stamp.tool==tool
         fx.triggerShot=nil
         local part=choose(cam,char,allow,auto)
         if auto and part~=stamp.part then return end
@@ -5663,6 +5724,7 @@ function fx.shutdown()
             if not ok then warn("Monday cleanup",err) end
         end
     end
+    finish(fx.releaseTrigger)
     finish(fx.detachControls)
     for _,c in ipairs(connections) do c:Disconnect() end
     if fireConn then fireConn:Disconnect() end
